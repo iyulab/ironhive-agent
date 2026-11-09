@@ -32,6 +32,7 @@ internal static class BuiltInToolNames
         Skills.SkillsLoader.LoadToolName,
         // Looks at a command the shell tool started, which the rules judged when it was started.
         Tools.ToolProvider.ReadCommandOutputName,
+        "search_tools",
     ];
 
     /// <summary>

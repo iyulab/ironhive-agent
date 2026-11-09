@@ -237,18 +237,68 @@ public class EmbeddingToolRetrieverTests
     }
 
     [Fact]
-    public async Task RetrieveAsync_DifferentToolList_RebuildsIndex()
+    public async Task RetrieveAsync_DifferentListOfTheSameTools_DoesNotEmbedThemAgain()
     {
         var provider = new FakeEmbeddingProvider();
         var retriever = new EmbeddingToolRetriever(provider);
         var tools1 = CreateTestTools();
-        var tools2 = CreateTestTools(); // Different reference
+        var tools2 = CreateTestTools(); // Different reference, same tools
 
         await retriever.RetrieveAsync("read", tools1, cancellationToken: TestContext.Current.CancellationToken);
-        var firstBatchCount = provider.BatchCallCount;
+        var embedded = provider.EmbeddedTexts.Count;
 
         await retriever.RetrieveAsync("read", tools2, cancellationToken: TestContext.Current.CancellationToken);
-        Assert.True(provider.BatchCallCount > firstBatchCount);
+        Assert.Equal(embedded, provider.EmbeddedTexts.Count);
+    }
+
+    [Fact]
+    public async Task RetrieveAsync_AToolWhoseTextChanged_IsTheOnlyOneEmbeddedAgain()
+    {
+        var provider = new FakeEmbeddingProvider();
+        var retriever = new EmbeddingToolRetriever(provider);
+        var tools = CreateTestTools();
+        await retriever.RetrieveAsync("read", tools, cancellationToken: TestContext.Current.CancellationToken);
+        var embedded = provider.EmbeddedTexts.Count;
+        var changed = tools.ToList();
+        changed[0] = AIFunctionFactory.Create(() => "x", tools[0].Name, "A completely different description.");
+
+        await retriever.RetrieveAsync("read", changed, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(embedded + 1, provider.EmbeddedTexts.Count);
+    }
+
+    [Fact]
+    public async Task RetrieveAsync_ASubsetOfTheCatalog_NeitherEmbedsAgainNorShrinksTheIndex()
+    {
+        var provider = new FakeEmbeddingProvider();
+        var retriever = new EmbeddingToolRetriever(provider);
+        var tools = CreateTestTools();
+        var first = await retriever.RetrieveAsync("read file content", tools, cancellationToken: TestContext.Current.CancellationToken);
+        var embedded = provider.EmbeddedTexts.Count;
+
+        await retriever.RetrieveAsync("read file content", tools.Take(2).ToList(), cancellationToken: TestContext.Current.CancellationToken);
+        var again = await retriever.RetrieveAsync("read file content", tools, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(embedded, provider.EmbeddedTexts.Count);
+        Assert.Equal(first.RelevanceScores!.OrderBy(kv => kv.Key), again.RelevanceScores!.OrderBy(kv => kv.Key));
+    }
+
+    [Fact]
+    public async Task RetrieveAsync_SessionsOnOneRetrieverAskingDifferentSubsetsAtOnce_KeepEveryToolScored()
+    {
+        var provider = new FakeEmbeddingProvider();
+        var retriever = new EmbeddingToolRetriever(provider);
+        var tools = CreateTestTools();
+
+        for (var round = 0; round < 20; round++)
+        {
+            var results = await Task.WhenAll(
+                retriever.RetrieveAsync("read file", tools.Take(2).ToList(), cancellationToken: TestContext.Current.CancellationToken),
+                retriever.RetrieveAsync("read file", tools, cancellationToken: TestContext.Current.CancellationToken),
+                retriever.RetrieveAsync("read file", tools.Skip(2).ToList(), cancellationToken: TestContext.Current.CancellationToken));
+
+            Assert.All(results[1].RelevanceScores!.Values, score => Assert.True(score > 0f, "a tool missing from the index scores 0"));
+        }
     }
 
     [Fact]
@@ -411,6 +461,7 @@ public class EmbeddingToolRetrieverTests
         public bool IsAvailable => true;
         public int Dimensions => Math.Max(_nextDim, 64);
         public int BatchCallCount { get; private set; }
+        public List<string> EmbeddedTexts { get; } = [];
 
         public ValueTask<float[]> EmbedAsync(string text, CancellationToken cancellationToken = default)
         {
@@ -420,6 +471,11 @@ public class EmbeddingToolRetrieverTests
         public ValueTask<float[][]> EmbedBatchAsync(IReadOnlyList<string> texts, CancellationToken cancellationToken = default)
         {
             BatchCallCount++;
+            lock (EmbeddedTexts)
+            {
+                EmbeddedTexts.AddRange(texts);
+            }
+
             var results = new float[texts.Count][];
             for (var i = 0; i < texts.Count; i++)
             {

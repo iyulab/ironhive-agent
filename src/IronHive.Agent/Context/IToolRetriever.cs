@@ -84,6 +84,13 @@ public record ToolRetrievalOptions
     /// result's <see cref="ToolRetrievalResult.SelectedTools"/>. Names no longer in the catalog are dropped.
     /// </summary>
     public IReadOnlyList<string> StickyTools { get; init; } = [];
+
+    /// <summary>
+    /// When set, a request that left catalog tools out also offers the <c>search_tools</c> tool (<see cref="ToolSearchTool"/>),
+    /// so the model can widen its own tool set inside the turn; see <see cref="ToolSearchOptions"/>. Read by the agent loops, not by
+    /// a retriever. Default: null - off, and every request is exactly the retrieval's selection.
+    /// </summary>
+    public ToolSearchOptions? ToolSearch { get; init; }
 }
 
 /// <summary>

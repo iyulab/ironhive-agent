@@ -24,6 +24,34 @@ internal sealed class StickyToolSelection
         }
     }
 
+    /// <summary>
+    /// Adds tools a search widened a turn with (and the model went on to call) to what the conversation has sent, in order, as
+    /// many as still fit <see cref="ToolRetrievalOptions.StickyToolLimit"/>; nothing when sticky selection is off.
+    /// </summary>
+    public void Carry(IReadOnlyList<string> names, ToolRetrievalOptions? options)
+    {
+        if (options is not { StickyToolLimit: > 0 })
+        {
+            return;
+        }
+
+        var next = new List<string>(_sent);
+        foreach (var name in names)
+        {
+            if (next.Count >= options.StickyToolLimit)
+            {
+                break;
+            }
+
+            if (!next.Contains(name))
+            {
+                next.Add(name);
+            }
+        }
+
+        _sent = next;
+    }
+
     /// <summary>Forgets the conversation — a cleared or replaced history starts a new one.</summary>
     public void Clear() => _sent = [];
 }

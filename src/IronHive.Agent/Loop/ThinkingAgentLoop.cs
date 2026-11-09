@@ -21,6 +21,7 @@ public class ThinkingAgentLoop : IAgentLoop, IAsyncDisposable
     private readonly ContextManager? _contextManager;
     private readonly IToolRetriever? _toolRetriever;
     private readonly StickyToolSelection _stickyTools = new();
+    private readonly ToolSearchTurn _searchTurn = new();
     private readonly IReadOnlyList<ITurnObserver> _turnObservers;
     private readonly TurnGuards _guards;
     private readonly List<ChatMessage> _history = [];
@@ -566,7 +567,17 @@ public class ThinkingAgentLoop : IAgentLoop, IAsyncDisposable
 
     private async Task<ChatOptions> CreateChatOptionsAsync(ChatOptions? overrideOptions, CancellationToken cancellationToken)
     {
-        var tools = _options.Tools;
+        // The loop's tools minus what the app withholds (ToolSearchOptions.Availability): retrieval, the carried set and the
+        // request are all drawn from it, so a withheld tool is never advertised. With no search options it is the same list.
+        var catalog = _options.Tools;
+        var search = _options.ToolRetrievalOptions?.ToolSearch;
+        var tools = ToolSearchSupport.Available(catalog, search);
+        var available = tools;
+        var retrieved = false;
+        if (search is not null && _options.ToolRetrievalOptions is { } searchRetrieval)
+        {
+            ToolSearchSupport.BeginRequest(_searchTurn, GetLatestUserMessage(), _history, _stickyTools, searchRetrieval);
+        }
 
         // Step 1: Dynamic tool retrieval (select relevant tools for the query)
         if (_toolRetriever is not null && tools is { Count: > 0 })
@@ -579,6 +590,7 @@ public class ThinkingAgentLoop : IAgentLoop, IAsyncDisposable
                     query, tools, retrievalOptions, cancellationToken);
                 _stickyTools.Record(retrievalOptions, result);
                 tools = result.SelectedTools;
+                retrieved = true;
             }
         }
 
@@ -588,7 +600,28 @@ public class ThinkingAgentLoop : IAgentLoop, IAsyncDisposable
             tools = ToolSchemaCompressor.CompressTools(tools, _options.ToolSchemaCompression);
         }
 
+        // Step 3 (opt-in): let the model ask the catalog for tools retrieval left out of this request
+        if (retrieved && _toolRetriever is not null && search is not null)
+        {
+            tools = ToolSearchSupport.WithSearchTool(
+                tools!, available!, catalog!, _toolRetriever, search, _options.ToolSchemaCompression, _searchTurn, canWiden: _thinkingClient.GetService<FunctionInvokingChatClient>() is not null);
+        }
+
         return TurnSuggestions.Request(ChatOptionsOverride.Apply(ChatOptionsOverride.Baseline(_options, tools), overrideOptions), _options.Suggestions);
+    }
+
+    private ChatMessage? GetLatestUserMessage()
+    {
+        for (var i = _history.Count - 1; i >= 0; i--)
+        {
+            // An injected message (the goal reminder) is not the user's request.
+            if (_history[i].Role == ChatRole.User && !ContextManager.IsInjected(_history[i]))
+            {
+                return _history[i];
+            }
+        }
+
+        return null;
     }
 
     private string GetLatestUserQuery()
@@ -641,6 +674,7 @@ public class ThinkingAgentLoop : IAgentLoop, IAsyncDisposable
         _history.Clear();
         _view.Reset();
         _stickyTools.Clear();
+        _searchTurn.Clear();
 
         if (!string.IsNullOrWhiteSpace(_options.SystemPrompt))
         {
@@ -668,6 +702,9 @@ public class ThinkingAgentLoop : IAgentLoop, IAsyncDisposable
         _history.Clear();
         _view.Reset();
         _stickyTools.Clear();
+        // The search turn is not cleared here: a continuation after tools the host ran replaces the history with the same
+        // messages plus the results, and it is still the turn the widened tools belong to (a new user message ends it).
+
 
         if (systemPrompt is not null)
         {

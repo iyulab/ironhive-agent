@@ -15,9 +15,11 @@ public class EmbeddingToolRetriever : IToolRetriever
     private readonly IEmbeddingProvider _embedder;
     private readonly object _lock = new();
 
-    // Cached index: tool name → embedding vector
-    private Dictionary<string, float[]>? _toolEmbeddings;
-    private IList<AITool>? _indexedTools;
+    // Cached index: tool name → the text that was embedded and its vector. A snapshot: it is replaced as a whole under the
+    // lock and never mutated, so a retrieval that holds one keeps a consistent view while another caller adds to it.
+    private sealed record IndexEntry(string Text, float[] Vector);
+
+    private Dictionary<string, IndexEntry>? _index;
 
     public EmbeddingToolRetriever(IEmbeddingProvider embedder)
     {
@@ -47,8 +49,8 @@ public class EmbeddingToolRetriever : IToolRetriever
             return SelectAlwaysIncludeOnly(query ?? string.Empty, availableTools, options);
         }
 
-        // Ensure index is built (lazy, rebuild if tool list changed)
-        await EnsureIndexAsync(availableTools, cancellationToken);
+        // Ensure every tool is in the index (lazy; only tools it lacks, or whose text changed, are embedded)
+        var index = await EnsureIndexAsync(availableTools, cancellationToken);
 
         // Embed the query on the query side; tool descriptions are the documents it is compared against
         var queryEmbedding = await _embedder.EmbedQueryAsync(query, cancellationToken);
@@ -61,10 +63,10 @@ public class EmbeddingToolRetriever : IToolRetriever
         {
             var name = GetToolName(tool);
             var normalizedScore = 0f;
-            if (_toolEmbeddings!.TryGetValue(name, out var toolEmb))
+            if (index.TryGetValue(name, out var entry))
             {
                 // Normalize from [-1, 1] to [0, 1]
-                normalizedScore = (CosineSimilarity(queryEmbedding, toolEmb) + 1f) / 2f;
+                normalizedScore = (CosineSimilarity(queryEmbedding, entry.Vector) + 1f) / 2f;
             }
 
             scores[name] = normalizedScore;
@@ -75,57 +77,92 @@ public class EmbeddingToolRetriever : IToolRetriever
     }
 
     /// <summary>
-    /// Forces a rebuild of the tool embedding index.
+    /// Forces a rebuild of the tool embedding index from exactly <paramref name="tools"/>: every tool is embedded again and
+    /// tools no longer in the list are dropped.
     /// </summary>
     public async Task RebuildIndexAsync(IList<AITool> tools, CancellationToken cancellationToken = default)
     {
-        await BuildIndexAsync(tools, cancellationToken);
-    }
+        var entries = await EmbedAsync(tools.Select(t => (t.Name, GetToolText(t))).ToList(), cancellationToken);
+        var index = new Dictionary<string, IndexEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, entry) in entries)
+        {
+            index[name] = entry;
+        }
 
-    private async Task EnsureIndexAsync(IList<AITool> tools, CancellationToken cancellationToken)
-    {
-        // Simple change detection: reference equality + count
-        bool needsRebuild;
         lock (_lock)
         {
-            needsRebuild = _toolEmbeddings is null
-                        || _indexedTools is null
-                        || !ReferenceEquals(_indexedTools, tools)
-                        || _indexedTools.Count != tools.Count;
-        }
-
-        if (needsRebuild)
-        {
-            await BuildIndexAsync(tools, cancellationToken);
+            _index = index;
         }
     }
 
-    private async Task BuildIndexAsync(IList<AITool> tools, CancellationToken cancellationToken)
+    /// <summary>
+    /// The index with every one of <paramref name="tools"/> in it. Only a tool the index lacks, or whose text changed, is embedded;
+    /// the rest of the index is kept, so asking about a subset of the catalog (a search over the tools a request did not send)
+    /// neither re-embeds the rest nor shrinks what the next request over the whole catalog sees. Safe for concurrent callers.
+    /// </summary>
+    private async Task<Dictionary<string, IndexEntry>> EnsureIndexAsync(IList<AITool> tools, CancellationToken cancellationToken)
     {
-        var names = new List<string>(tools.Count);
-        var texts = new List<string>(tools.Count);
+        Dictionary<string, IndexEntry>? current;
+        lock (_lock)
+        {
+            current = _index;
+        }
 
+        var missing = new List<(string Name, string Text)>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var tool in tools)
         {
             var name = GetToolName(tool);
+            if (!seen.Add(name))
+            {
+                continue;
+            }
+
             var text = GetToolText(tool);
-            names.Add(name);
-            texts.Add(text);
+            if (current is null || !current.TryGetValue(name, out var existing) || existing.Text != text)
+            {
+                missing.Add((name, text));
+            }
         }
 
-        var embeddings = await _embedder.EmbedBatchAsync(texts, cancellationToken);
-
-        var index = new Dictionary<string, float[]>(names.Count, StringComparer.OrdinalIgnoreCase);
-        for (var i = 0; i < names.Count; i++)
+        if (missing.Count == 0 && current is not null)
         {
-            index[names[i]] = embeddings[i];
+            return current;
         }
+
+        var embedded = await EmbedAsync(missing, cancellationToken);
 
         lock (_lock)
         {
-            _toolEmbeddings = index;
-            _indexedTools = tools;
+            // Another caller may have added entries while this one embedded: build on what is there now.
+            var next = _index is null
+                ? new Dictionary<string, IndexEntry>(StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, IndexEntry>(_index, StringComparer.OrdinalIgnoreCase);
+            foreach (var (name, entry) in embedded)
+            {
+                next[name] = entry;
+            }
+
+            _index = next;
+            return next;
         }
+    }
+
+    private async Task<List<(string Name, IndexEntry Entry)>> EmbedAsync(IReadOnlyList<(string Name, string Text)> items, CancellationToken cancellationToken)
+    {
+        if (items.Count == 0)
+        {
+            return [];
+        }
+
+        var embeddings = await _embedder.EmbedBatchAsync(items.Select(i => i.Text).ToList(), cancellationToken);
+        var result = new List<(string, IndexEntry)>(items.Count);
+        for (var i = 0; i < items.Count; i++)
+        {
+            result.Add((items[i].Name, new IndexEntry(items[i].Text, embeddings[i])));
+        }
+
+        return result;
     }
 
     /// <summary>

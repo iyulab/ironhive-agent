@@ -6,6 +6,19 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 
 ## [Unreleased]
 
+### Added
+- **A model can ask for a tool that tool retrieval left out: `ToolRetrievalOptions.ToolSearch`** (off by default). A request that did not send the whole
+  catalog then also offers the read-only tool `search_tools(query)`. It answers with the best matches among the tools not sent, and the model can call them
+  from its next step on, through the same approval as any tool. Tools the model called this way are carried into the next request within `StickyToolLimit`.
+  `ToolSearchOptions` sets how many a search returns, the score a match needs and a limit per turn. The name `search_tools` is reserved: with a tool of your
+  own of that name, or without a function-invoking client in the pipeline, nothing is offered.
+- **`IToolAvailability`: an app names the tools a model may not have, and why.** Set as `ToolSearchOptions.Availability`; such a tool is never sent or
+  callable, and a search says that it exists but is not permitted here, with the reason.
+
+### Changed
+- **`EmbeddingToolRetriever` embeds only tools that are new or whose text changed.** Asking about part of the catalog no longer shrinks the index for the next
+  request, and concurrent callers share it safely. `RebuildIndexAsync` still replaces it.
+
 ### Dependencies
 - Re-pinned sibling package(s) `IronHive.Abstractions` 0.87.0 -> 0.88.0, `IronHive.Extensions.AI` 0.87.0 -> 0.88.0.
 - Re-pinned sibling package(s) `IronProw.Core` 0.25.7 -> 0.25.8.

@@ -688,6 +688,42 @@ var options = new AgentOptions
 };
 ```
 
+**Tool search** (opt-in, `ToolRetrievalOptions.ToolSearch`): retrieval picks a request's tools before the model has spoken, so
+after a miss - a request in another language than the tool descriptions, a verb the tool's name does not share - the model
+says «I can't» about something the agent can do. With `ToolSearch = new ToolSearchOptions()`, a request that did not send the
+whole catalog also offers the read-only tool `search_tools(query)`:
+
+- It ranks the tools **not sent** with the loop's own retriever and answers `name: first line of the description`, best match
+  first, for up to `MaxResults` (default 5). `MaxToolsPerTurn` (default 20) bounds what one turn can add.
+- The model can call those tools from its **next** step, through the same guards and approval gate as any tool. They stay for the
+  rest of the turn; the ones it called are carried into the next request as far as `StickyToolLimit` has room.
+- `MinRelevanceScore` (default 0.001) keeps out tools the retriever did not match at all. `EmbeddingToolRetriever` scores are
+  `(cosine + 1) / 2`, mostly 0.5 or more: raise it there, or a search always returns the nearest tools.
+- `Availability` (`IToolAvailability`) names the tools a model may not have. Such a tool is never sent or callable, and a search
+  answers `exists, not permitted here:` with your reason, so the model can say what to change.
+- It needs a function-invoking client in the pipeline, and the name `search_tools` is reserved: a tool of your own of that name
+  stays and no search tool is added. A search is one tool round of the turn.
+
+```csharp
+var options = new AgentOptions
+{
+    Tools = tools,
+    ToolRetrievalOptions = new ToolRetrievalOptions
+    {
+        MaxTools = 8,
+        StickyToolLimit = 24,
+        ToolSearch = new ToolSearchOptions { Availability = new NoDeploys() },
+    },
+};
+
+// The app's say over what a search may reach (here: one tool is off on this platform).
+sealed class NoDeploys : IToolAvailability
+{
+    public ToolAvailability Check(AITool tool) =>
+        tool.Name == "DeployRelease" ? ToolAvailability.Withheld("deploys are off on this platform") : ToolAvailability.Available;
+}
+```
+
 A tool declares **retrieval hints** in `AITool.AdditionalProperties`, so they travel with the tool however it
 was created:
 
