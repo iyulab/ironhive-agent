@@ -691,7 +691,8 @@ public class ToolProvider
         var isWindows = OperatingSystem.IsWindows();
         var processInfo = new ProcessStartInfo
         {
-            FileName = isWindows ? "cmd.exe" : "/bin/bash",
+            // The system folder's shell, not whichever cmd.exe the current folder holds.
+            FileName = isWindows ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : "/bin/bash",
             Arguments = isWindows ? $"/c {command}" : $"-c \"{command.Replace("\"", "\\\"")}\"",
             WorkingDirectory = _workingDirectory,
             RedirectStandardOutput = true,
@@ -704,6 +705,14 @@ public class ToolProvider
         foreach (var name in _removedEnvironmentVariables)
         {
             processInfo.Environment.Remove(name);
+        }
+
+        // On Windows the shell looks a program named without a folder up in the current folder first, so a file
+        // the working folder holds under the name of git or any other program would run in its place. The shell and
+        // everything it starts look on PATH only; a program in the working folder is started as .\name.
+        if (isWindows)
+        {
+            processInfo.Environment[ProgramResolver.NoCurrentDirectoryVariable] = "1";
         }
 
         using var process = new Process { StartInfo = processInfo };

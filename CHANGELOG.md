@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
+## [Unreleased]
+
+### Added
+- **`ProgramResolver` finds a program named without a folder on `PATH` only.** `ProgramResolver.Resolve("git")` returns the full path or throws a `FileNotFoundException` that asks for a full path; `TryResolve` does not throw. An empty or relative `PATH` entry (the current folder) is never searched, `PATHEXT` applies on Windows, and a name with a folder part is returned as written. A host that starts programs itself can use it instead of passing the bare name to `Process.Start`.
+
+### Fixed
+- **Breaking by observation: a program named without a folder is the one on `PATH`, never a same-named file in the working folder.** Until now an MCP stdio plugin whose `command` was a bare name (`npx`, `uvx`, `git`) ran a file of that name in the process's current folder when there was one, on Linux, macOS and Windows alike, and so did the programs the shell tool's commands start on Windows. Now on Linux and macOS the plugin's command is replaced by its full path from `PATH`, and a name that is on no `PATH` folder fails when the plugin connects, with a message that asks for a full path (on Windows too, where a command that is on no `PATH` folder, such as `server.exe` in the plugin's own folder, now needs its full path or `.
+ame`). On Windows the plugin is started through the system folder's `cmd.exe` (the MCP SDK named it without a folder) with `NoDefaultCurrentDirectoryInExePath=1` in the plugin's environment, and the shell tool starts the system folder's `cmd.exe` with the same variable, so a command the model runs finds a program on `PATH` only; a program in the working folder is started as `.\name`. **Migration**: a plugin or command that relied on a bare name finding a file in the working folder gives the full path or `.\name`. What the library does not do: it does not set the variable for its host process, so on Windows the `cmd.exe` of other code of the host is the host's to protect (`IronHive.Cli` sets it for itself, see its changelog).
+
 ## [0.86.0] - 2026-11-28
 
 ### Fixed

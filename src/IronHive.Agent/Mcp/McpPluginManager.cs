@@ -942,32 +942,44 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
     }
 
     private static StdioClientTransport CreateStdioTransport(string name, McpPluginConfig config)
+        => new(CreateStdioOptions(name, config));
+
+    internal static StdioClientTransportOptions CreateStdioOptions(string name, McpPluginConfig config)
+        => CreateStdioOptions(
+            name,
+            config,
+            OperatingSystem.IsWindows(),
+            Environment.GetEnvironmentVariable("PATH"),
+            Environment.GetEnvironmentVariable("PATHEXT"),
+            Environment.SystemDirectory);
+
+    internal static StdioClientTransportOptions CreateStdioOptions(
+        string name, McpPluginConfig config, bool windows, string? pathVariable, string? pathExtVariable, string systemDirectory)
     {
         if (string.IsNullOrWhiteSpace(config.Command))
         {
             throw new ArgumentException("Command is required for stdio transport.");
         }
 
+        // A program named without a folder is looked up on PATH, never in the working folder.
+        var launch = McpStdioLaunch.Build(config, windows, pathVariable, pathExtVariable, systemDirectory);
+
         var options = new StdioClientTransportOptions
         {
             Name = name,
-            Command = config.Command,
-            Arguments = config.Arguments?.ToList() ?? []
+            Command = launch.Command,
+            Arguments = launch.Arguments.ToList(),
+            EnvironmentVariables = launch.Environment.Count > 0
+                ? launch.Environment.ToDictionary(kvp => kvp.Key, kvp => kvp.Value)
+                : null
         };
-
-        if (config.Environment != null)
-        {
-            options.EnvironmentVariables = config.Environment.ToDictionary(
-                kvp => kvp.Key,
-                kvp => (string?)kvp.Value);
-        }
 
         if (!string.IsNullOrWhiteSpace(config.WorkingDirectory))
         {
             options.WorkingDirectory = config.WorkingDirectory;
         }
 
-        return new StdioClientTransport(options);
+        return options;
     }
 
     internal static HttpClientTransport CreateHttpTransport(string name, McpPluginConfig config)
