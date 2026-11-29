@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
-## [Unreleased]
+## [0.87.0] - 2026-11-29
 
 ### Added
 - **`ProgramResolver` finds a program named without a folder on `PATH` only.** `ProgramResolver.Resolve("git")` returns the full path or throws a `FileNotFoundException` that asks for a full path; `TryResolve` does not throw. An empty or relative `PATH` entry (the current folder) is never searched, `PATHEXT` applies on Windows, and a name with a folder part is returned as written. A host that starts programs itself can use it instead of passing the bare name to `Process.Start`.
