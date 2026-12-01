@@ -4,15 +4,15 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- IronHive (LLM abstraction) -->
-    <PackageVersion Include="IronHive.Abstractions" Version="0.79.0" />
-    <PackageVersion Include="IronHive.Extensions.AI" Version="0.79.0" />
+    <PackageVersion Include="IronHive.Abstractions" Version="0.81.0" />
+    <PackageVersion Include="IronHive.Extensions.AI" Version="0.81.0" />
     <!-- IronProw.Core (provider failure reading + transient-status boundary for ErrorRecoveryService) -->
-    <PackageVersion Include="IronProw.Core" Version="0.21.0" />
+    <PackageVersion Include="IronProw.Core" Version="0.24.0" />
     <!-- Ironbees (IronHive.Agent.Ironbees satellite; Ironbees.Autonomous for DeepResearch) -->
-    <PackageVersion Include="Ironbees.Core" Version="0.32.0" />
-    <PackageVersion Include="Ironbees.Autonomous" Version="0.32.0" />
+    <PackageVersion Include="Ironbees.Core" Version="0.33.0" />
+    <PackageVersion Include="Ironbees.Autonomous" Version="0.33.0" />
     <!-- TokenMeter (token counting, multi-provider pricing) -->
-    <PackageVersion Include="TokenMeter" Version="0.17.0" />
+    <PackageVersion Include="TokenMeter" Version="0.18.0" />
     <!-- ToolCallParser (tool calls written as text by open models) -->
     <PackageVersion Include="ToolCallParser" Version="0.7.0" />
     <!-- Microsoft.Extensions.AI -->
@@ -31,16 +31,16 @@
     <PackageVersion Include="NetEscapades.Configuration.Yaml" Version="3.1.0" />
     <PackageVersion Include="YamlDotNet" Version="18.1.0" />
     <!-- IndexThinking (token management, reasoning extraction) -->
-    <PackageVersion Include="IndexThinking" Version="0.33.0" />
+    <PackageVersion Include="IndexThinking" Version="0.34.0" />
     <!-- Security pin: override transitive Microsoft.Bcl.Memory 9.0.4 (NU1903 / GHSA-73j8-2gch-69rq,
          CVE-2026-26127 Base64Url OOB-read DoS). Patched in 10.0.4+; pin 10.0.8 so consumers with
          TreatWarningsAsErrors do not inherit the advisory transitively. -->
     <PackageVersion Include="Microsoft.Bcl.Memory" Version="11.0.0" />
     <!-- FluxGuard (IronHive.Agent.FluxGuard satellite: FluxGuard-backed IMcpToolCallGuard / IToolResultGuard) -->
-    <PackageVersion Include="FluxGuard.Remote" Version="0.27.0" />
+    <PackageVersion Include="FluxGuard.Remote" Version="0.28.0" />
     <!-- DeepResearch dependencies -->
-    <PackageVersion Include="WebFlux" Version="0.30.0" />
-    <PackageVersion Include="FluxCurator.Core" Version="0.20.0" />
+    <PackageVersion Include="WebFlux" Version="0.31.0" />
+    <PackageVersion Include="FluxCurator.Core" Version="0.21.0" />
     <PackageVersion Include="Microsoft.Extensions.Http" Version="11.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="11.0.0" />
     <PackageVersion Include="Polly" Version="8.9.1" />

@@ -4,10 +4,11 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
-## [Unreleased]
+## [0.88.0] - 2026-12-02
 
 ### Dependencies
 - **Breaking: the `Microsoft.Extensions.*` 11 line.** Re-pinned `Microsoft.Extensions.AI` 10.11.0 -> 11.0.0, `Microsoft.Extensions.AI.Abstractions` 10.11.0 -> 11.0.0, `Microsoft.Extensions.AI.OpenAI` 10.11.0 -> 11.0.0, `Microsoft.Extensions.DependencyInjection` 10.0.14 -> 11.0.0, `Microsoft.Extensions.Options` 10.0.14 -> 11.0.0, `Microsoft.Extensions.FileSystemGlobbing` 10.0.14 -> 11.0.0, `Microsoft.Bcl.Memory` 10.0.14 -> 11.0.0, `Microsoft.Extensions.Http` 10.0.14 -> 11.0.0, `Microsoft.Extensions.Http.Resilience` 10.11.0 -> 11.0.0, `Microsoft.Extensions.Caching.Memory` 10.0.14 -> 11.0.0, `Microsoft.Extensions.Logging.Abstractions` 10.0.14 -> 11.0.0. The packages keep their `net10.0` target; on a .NET 10 runtime an app now loads the 11.0 builds of `System.Text.Json`, `System.Diagnostics.DiagnosticSource` and the other packages these depend on, app-local over the runtime's own. Migration: a consumer that pins any of these at 10.x directly gets NU1605 on restore - move those pins to 11.0.0 in the same change.
+- Re-pinned sibling package(s) `FluxCurator.Core` 0.20.0 -> 0.21.0, `FluxGuard.Remote` 0.27.0 -> 0.28.0, `IndexThinking` 0.33.0 -> 0.34.0, `Ironbees.Autonomous` 0.32.0 -> 0.33.0, `Ironbees.Core` 0.32.0 -> 0.33.0, `IronHive.Abstractions` 0.79.0 -> 0.81.0, `IronHive.Extensions.AI` 0.79.0 -> 0.81.0, `IronProw.Core` 0.21.0 -> 0.24.0, `TokenMeter` 0.17.0 -> 0.18.0, `WebFlux` 0.30.0 -> 0.31.0.
 
 ## [0.87.0] - 2026-11-29
 
