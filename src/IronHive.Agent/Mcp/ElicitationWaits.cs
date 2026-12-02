@@ -75,8 +75,11 @@ internal sealed class ElicitationWaits
         }
     }
 
-    /// <summary>Ends the wait the notification names, or remembers it when the wait has not started.</summary>
-    public void Complete(JsonRpcNotification notification)
+    /// <summary>
+    /// Ends the wait the notification names, or remembers it when the wait has not started. Returns the id the notification
+    /// named, or <see langword="null"/> when it names none that can be read.
+    /// </summary>
+    public string? Complete(JsonRpcNotification notification)
     {
         ArgumentNullException.ThrowIfNull(notification);
 
@@ -85,7 +88,7 @@ internal sealed class ElicitationWaits
             || !value.TryGetValue<string>(out var id)
             || id.Length == 0)
         {
-            return;
+            return null;
         }
 
         Wait? wait;
@@ -94,7 +97,7 @@ internal sealed class ElicitationWaits
             if (!_waiting.TryGetValue(id, out wait))
             {
                 Remember(id);
-                return;
+                return id;
             }
 
             wait.Completed = true;
@@ -108,6 +111,8 @@ internal sealed class ElicitationWaits
         {
             // The wait ended on its own between the lookup and the cancel.
         }
+
+        return id;
     }
 
     private static bool IsServerRelease(Wait wait, CancellationToken cancellationToken) =>

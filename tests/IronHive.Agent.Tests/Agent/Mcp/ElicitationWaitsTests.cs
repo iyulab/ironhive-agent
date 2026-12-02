@@ -131,6 +131,17 @@ public sealed class ElicitationWaitsTests
     }
 
     [Fact]
+    public void Complete_ReturnsTheIdTheNotificationNamed_AndNullWhenItNamesNone()
+    {
+        var waits = new ElicitationWaits();
+
+        waits.Complete(Completed("e1")).Should().Be("e1", "also when no wait is open: the host may hold a released call on it");
+        waits.Complete(new JsonRpcNotification { Method = NotificationMethods.ElicitationCompleteNotification }).Should().BeNull();
+        waits.Complete(new JsonRpcNotification { Method = NotificationMethods.ElicitationCompleteNotification, Params = new JsonObject() }).Should().BeNull();
+        waits.Complete(new JsonRpcNotification { Method = NotificationMethods.ElicitationCompleteNotification, Params = new JsonObject { ["elicitationId"] = 5 } }).Should().BeNull();
+    }
+
+    [Fact]
     public async Task AnAnswerFromThePerson_StillWins_WhenNoCompletionComes()
     {
         var waits = new ElicitationWaits();

@@ -344,6 +344,60 @@ public sealed class McpElicitationTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task TheCompletionNotification_IsAlsoReportedToTheHost_NamingThePluginAndTheElicitation()
+    {
+        var absent = new Absent();
+        await using var manager = await Connect(new McpPluginManager(absent));
+        var reported = new List<(string Plugin, string Id)>();
+        manager.ElicitationCompleted += (_, e) => reported.Add((e.PluginName, e.ElicitationId));
+
+        var call = manager.CallToolAsync("approvals", "send_payment", new Dictionary<string, object?>(), Ct);
+        await absent.Asked.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await _mcpServer!.SendNotificationAsync(
+            NotificationMethods.ElicitationCompleteNotification,
+            new ElicitationCompleteNotificationParams { ElicitationId = "apr_1" },
+            cancellationToken: Ct);
+        await call.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        reported.Should().Equal([("approvals", "apr_1")], "the wait inside the turn ended and the host is told the same fact");
+    }
+
+    [Fact]
+    public async Task ACompletionForAQuestionNoWaitHolds_IsReportedToo_SoAHostCanFindItsReleasedCall()
+    {
+        var person = new Person("accept");
+        await using var manager = await Connect(new McpPluginManager(person));
+        await manager.CallToolAsync("approvals", "send_payment", new Dictionary<string, object?>(), Ct); // the person answers: no wait is left open
+        var reported = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.ElicitationCompleted += (_, e) => reported.TrySetResult(e.ElicitationId);
+
+        await _mcpServer!.SendNotificationAsync(
+            NotificationMethods.ElicitationCompleteNotification,
+            new ElicitationCompleteNotificationParams { ElicitationId = "released_1" },
+            cancellationToken: Ct);
+
+        (await reported.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct)).Should().Be("released_1");
+    }
+
+    [Fact]
+    public async Task ASubscriberThatThrows_DoesNotKeepTheWaitFromEnding()
+    {
+        var absent = new Absent();
+        await using var manager = await Connect(new McpPluginManager(absent));
+        manager.ElicitationCompleted += (_, _) => throw new InvalidOperationException("a faulty host");
+
+        var call = manager.CallToolAsync("approvals", "send_payment", new Dictionary<string, object?>(), Ct);
+        await absent.Asked.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await _mcpServer!.SendNotificationAsync(
+            NotificationMethods.ElicitationCompleteNotification,
+            new ElicitationCompleteNotificationParams { ElicitationId = "apr_1" },
+            cancellationToken: Ct);
+
+        var result = await call.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        result.Content.Should().Contain("sent");
+    }
+
+    [Fact]
     public async Task WithoutAHandler_TheCallStillFails()
     {
         await using var manager = await Connect(new McpPluginManager());

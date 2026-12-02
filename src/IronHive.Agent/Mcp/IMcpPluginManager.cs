@@ -144,6 +144,20 @@ public interface IMcpPluginManager : IAsyncDisposable
     }
 
     /// <summary>
+    /// Raised when a server reports one of its URL-mode elicitations complete (<c>notifications/elicitation/complete</c>) - the
+    /// person finished the step somewhere no host heard of. A wait still open inside its turn is ended by the manager itself and
+    /// the call is sent again; the event is for what the manager does not hold: a call that was released
+    /// (<see cref="CallAwaitingInput"/>), which only its host can send again (<see cref="ReissueAsync"/>). It is raised for every
+    /// such notification whether or not a call waits on it, so a host ignores one it does not know. A manager that does not hear
+    /// servers' notifications never raises it.
+    /// </summary>
+    event EventHandler<McpElicitationCompletedEventArgs>? ElicitationCompleted
+    {
+        add { }
+        remove { }
+    }
+
+    /// <summary>
     /// Sends a released call again with the person's answers: the stored arguments and the server's <c>requestState</c>, plus one
     /// answer per request the server asked (<c>cancel</c> for one without an answer). The server judges the answer and the state;
     /// its reply, or a refusal of a state it no longer honours, is the result; a second question ends as awaiting again. The same

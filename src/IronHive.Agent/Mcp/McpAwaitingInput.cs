@@ -38,6 +38,18 @@ internal sealed class McpInputDeferredException(ElicitRequestParams request, Cap
     public CapturedInputRequired Captured { get; } = captured;
 }
 
+/// <summary>Event data of <see cref="IMcpPluginManager.ElicitationCompleted"/>.</summary>
+/// <param name="pluginName">The plugin (server) that reported the elicitation complete.</param>
+/// <param name="elicitationId">The id of the elicitation the server named (<see cref="ElicitRequestParams.ElicitationId"/>).</param>
+public sealed class McpElicitationCompletedEventArgs(string pluginName, string elicitationId) : EventArgs
+{
+    /// <summary>The plugin (server) that reported the elicitation complete.</summary>
+    public string PluginName { get; } = pluginName;
+
+    /// <summary>The id of the elicitation the server named.</summary>
+    public string ElicitationId { get; } = elicitationId;
+}
+
 /// <summary>Event data of <see cref="McpPluginManager.CallAwaitingInput"/>.</summary>
 /// <param name="awaiting">The released call.</param>
 public sealed class McpAwaitingInputEventArgs(McpAwaitingInput awaiting) : EventArgs

@@ -763,7 +763,11 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
                         NotificationMethods.ElicitationCompleteNotification,
                         (notification, _) =>
                         {
-                            waits.Complete(notification);
+                            if (waits.Complete(notification) is { } elicitationId)
+                            {
+                                RaiseElicitationCompleted(name, elicitationId);
+                            }
+
                             return ValueTask.CompletedTask;
                         })
                 ]
@@ -905,6 +909,25 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
 
     /// <summary>Raised when a call is released to wait for a person's answer (see <see cref="IMcpElicitationHandler.DeferAfter"/>).</summary>
     public event EventHandler<McpAwaitingInputEventArgs>? CallAwaitingInput;
+
+    /// <inheritdoc />
+    public event EventHandler<McpElicitationCompletedEventArgs>? ElicitationCompleted;
+
+    // After the wait it names was ended: a host holding a released call on that question sends the call again. A subscriber's
+    // fault must not reach the server's notification dispatch.
+    private void RaiseElicitationCompleted(string pluginName, string elicitationId)
+    {
+        try
+        {
+            ElicitationCompleted?.Invoke(this, new McpElicitationCompletedEventArgs(pluginName, elicitationId));
+        }
+        catch (Exception ex)
+        {
+#pragma warning disable CA1848 // Use LoggerMessage delegates for performance-critical paths
+            _logger?.LogWarning(ex, "An ElicitationCompleted subscriber threw for plugin '{Plugin}'", pluginName);
+#pragma warning restore CA1848
+        }
+    }
 
     // The awaiting entry of a released call: its identity from the caller, the server's state from the result that asked.
     private McpToolResult AwaitingResult(
