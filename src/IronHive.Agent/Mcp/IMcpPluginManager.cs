@@ -214,7 +214,7 @@ public record McpPluginConfig
     /// <summary>
     /// Headers whose value is read from a source before every HTTP request instead of fixed at connect time (for http
     /// transport) - a credential that expires and is refreshed elsewhere. In a plugin file: <c>headerSources</c>, each
-    /// <c>env:NAME</c> or <c>file:PATH</c> (<see cref="McpHeaderSources"/>). A header name may be in <see cref="Headers"/> or
+    /// <c>env:NAME</c> or <c>file:PATH</c>, optionally after a scheme word (<see cref="McpHeaderSources"/>). A header name may be in <see cref="Headers"/> or
     /// here, not both.
     /// </summary>
     public IReadOnlyDictionary<string, IMcpHeaderValueSource>? HeaderSources { get; init; }

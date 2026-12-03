@@ -123,6 +123,49 @@ public sealed class McpHeaderSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task ASchemeBeforeTheSource_IsPutBeforeItsValue()
+    {
+        var path = Path.Combine(_dir, "a token");
+        await File.WriteAllTextAsync(path, "abc123\n", Ct);
+        Assert.True(McpHeaderSources.TryParse("Bearer file:" + path, out var parsed, out _));
+        var capture = new Capture();
+        using var client = ClientWith(capture, "Authorization", parsed!);
+
+        await client.GetAsync("https://example.test/mcp", Ct);
+
+        Assert.Equal(["Bearer abc123"], capture.Seen);
+        Assert.Equal(McpHeaderSources.WithScheme(McpHeaderSources.FromFile(path), "Bearer"), parsed);
+        Assert.NotEqual(McpHeaderSources.FromFile(path), parsed);
+    }
+
+    [Fact]
+    public async Task ASchemeWithNothingBehindIt_FailsTheRequest()
+    {
+        var path = Path.Combine(_dir, "empty");
+        await File.WriteAllTextAsync(path, "  \n", Ct);
+        var capture = new Capture();
+        using var client = ClientWith(capture, "Authorization", McpHeaderSources.WithScheme(McpHeaderSources.FromFile(path), "Bearer"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetAsync("https://example.test/mcp", Ct));
+
+        Assert.Empty(capture.Seen);
+    }
+
+    [Theory]
+    [InlineData("Bearer env:MCP_TOKEN", true)]
+    [InlineData("file:C:/Program Files/token", true)]
+    [InlineData("Bearer s3cret", false)]
+    [InlineData("Bearer  file:/run/token", false)]
+    [InlineData(" file:/run/token", false)]
+    [InlineData("Bearer file:", false)]
+    [InlineData("two words file:/run/token", false)]
+    public void OnlyOneSchemeWordMayComeBeforeASource(string text, bool accepted)
+    {
+        Assert.Equal(accepted, McpHeaderSources.TryParse(text, out _, out var error));
+        Assert.Equal(accepted, error is null);
+    }
+
+    [Fact]
     public async Task AFileSource_WhoseFileIsGone_HasNoValue()
     {
         var path = Path.Combine(_dir, "missing", "token");

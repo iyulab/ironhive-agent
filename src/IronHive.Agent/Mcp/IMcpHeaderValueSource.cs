@@ -47,25 +47,63 @@ public static class McpHeaderSources
         return new FileHeaderSource(path);
     }
 
-    /// <summary>Reads <c>env:NAME</c> or <c>file:PATH</c>; false (with the reason) for anything else.</summary>
+    /// <summary>
+    /// <paramref name="source"/> with <paramref name="scheme"/> and a space before its value - for a file or variable that holds a
+    /// token alone, such as a projected service-account token sent as <c>Bearer &lt;token&gt;</c>. A source with no value still
+    /// has none.
+    /// </summary>
+    public static IMcpHeaderValueSource WithScheme(IMcpHeaderValueSource source, string scheme)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentException.ThrowIfNullOrWhiteSpace(scheme);
+        return new SchemedHeaderSource(scheme, source);
+    }
+
+    /// <summary>
+    /// Reads <c>env:NAME</c> or <c>file:PATH</c>, optionally after one scheme word and a space (<c>Bearer file:PATH</c>, see
+    /// <see cref="WithScheme"/>); false (with the reason) for anything else.
+    /// </summary>
     public static bool TryParse(string? text, out IMcpHeaderValueSource? source, out string? error)
     {
-        source = null;
         error = null;
+        source = ParseSource(text);
+        if (source is null && text?.IndexOf(' ', StringComparison.Ordinal) is > 0 and var space
+            && !text.AsSpan(0, space).Contains(':') && ParseSource(text[(space + 1)..]) is { } schemed)
+        {
+            source = WithScheme(schemed, text[..space]);
+        }
+
+        if (source is not null)
+        {
+            return true;
+        }
+
+        error = $"a header source must be '{EnvironmentPrefix}NAME' or '{FilePrefix}PATH', optionally after a scheme word ('Bearer {FilePrefix}PATH').";
+        return false;
+    }
+
+    private static IMcpHeaderValueSource? ParseSource(string? text)
+    {
         if (text is not null && text.StartsWith(EnvironmentPrefix, StringComparison.Ordinal) && text.Length > EnvironmentPrefix.Length)
         {
-            source = FromEnvironment(text[EnvironmentPrefix.Length..]);
-            return true;
+            return FromEnvironment(text[EnvironmentPrefix.Length..]);
         }
 
         if (text is not null && text.StartsWith(FilePrefix, StringComparison.Ordinal) && text.Length > FilePrefix.Length)
         {
-            source = FromFile(text[FilePrefix.Length..]);
-            return true;
+            return FromFile(text[FilePrefix.Length..]);
         }
 
-        error = $"a header source must be '{EnvironmentPrefix}NAME' or '{FilePrefix}PATH'.";
-        return false;
+        return null;
+    }
+
+    internal sealed record SchemedHeaderSource(string Scheme, IMcpHeaderValueSource Source) : IMcpHeaderValueSource
+    {
+        public async ValueTask<string?> GetAsync(CancellationToken cancellationToken = default)
+        {
+            var value = await Source.GetAsync(cancellationToken).ConfigureAwait(false);
+            return string.IsNullOrWhiteSpace(value) ? null : $"{Scheme} {value}";
+        }
     }
 
     // Value equality, so a reloaded plugin file that names the same source is not a changed configuration.

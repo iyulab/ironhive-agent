@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
+## [Unreleased]
+
+### Added
+- **A header source can put a scheme before the value it reads.** `headerSources` accepts one word before the source (`Authorization: Bearer file:/var/run/secrets/token`; in code `McpHeaderSources.WithScheme`), so a file that holds a token alone - a Kubernetes projected token - needs no process that rewrites it with the scheme. A source with no value still fails the request. Values without a scheme word read as before.
+
 ## [0.89.0] - 2026-12-04
 
 ### Fixed

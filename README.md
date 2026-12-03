@@ -269,6 +269,7 @@ plugins:
     headerSources:
       Authorization: file:/run/secrets/mcp-token   # the file holds the whole value: Bearer <token>; read before every request
       X-Api-Key: env:MCP_API_KEY                   # read on every request
+      X-Auth: Bearer file:/var/run/secrets/token   # the file holds the token alone (a projected token); sent as Bearer <token>
 ```
 
 `file:PATH` and `env:NAME` need no code (`McpHeaderSources.FromFile` / `FromEnvironment`); anything richer implements
