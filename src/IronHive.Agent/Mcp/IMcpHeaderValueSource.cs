@@ -37,8 +37,8 @@ public static class McpHeaderSources
     }
 
     /// <summary>
-    /// The text of the file at <paramref name="path"/> with surrounding white space removed, re-read when the file changes
-    /// (its last-write time or length) - so a sidecar that rewrites a token file keeps the plugin authenticated. The file holds
+    /// The text of the file at <paramref name="path"/> with surrounding white space removed, read on every request - so a sidecar
+    /// that rewrites a token file, or a projected volume that swaps a link to it, keeps the plugin authenticated. The file holds
     /// the header's whole value (for <c>Authorization</c>: <c>Bearer &lt;token&gt;</c>).
     /// </summary>
     public static IMcpHeaderValueSource FromFile(string path)
@@ -75,42 +75,26 @@ public static class McpHeaderSources
             ValueTask.FromResult(Environment.GetEnvironmentVariable(VariableName));
     }
 
+    // Read on every request, with no cache: nothing about the path tells reliably that the value behind it changed. A projected
+    // volume (a Kubernetes token or secret mount) swaps a directory link, which leaves the path's own write time and length as
+    // they were, and a rewrite can keep both too. These files are a few kilobytes at most, next to a network request.
     internal sealed record FileHeaderSource(string Path) : IMcpHeaderValueSource
     {
-        private readonly Lock _gate = new();
-        private DateTime _writtenUtc;
-        private long _length = -1;
-        private string? _cached;
-
         public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var info = new FileInfo(Path);
-            if (!info.Exists)
+            try
+            {
+                // Shared read: the writer may still hold the file open.
+                using var stream = new FileStream(Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream);
+                return ValueTask.FromResult<string?>(reader.ReadToEnd().Trim());
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
             {
                 return ValueTask.FromResult<string?>(null);
             }
-
-            lock (_gate)
-            {
-                if (_cached is null || info.LastWriteTimeUtc != _writtenUtc || info.Length != _length)
-                {
-                    // Shared read: the writer may still hold the file open.
-                    using var stream = new FileStream(Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                    using var reader = new StreamReader(stream);
-                    _cached = reader.ReadToEnd().Trim();
-                    _writtenUtc = info.LastWriteTimeUtc;
-                    _length = info.Length;
-                }
-
-                return ValueTask.FromResult<string?>(_cached);
-            }
         }
-
-        // The cache is not part of the source's identity.
-        public bool Equals(FileHeaderSource? other) => other is not null && string.Equals(Path, other.Path, StringComparison.Ordinal);
-
-        public override int GetHashCode() => StringComparer.Ordinal.GetHashCode(Path);
     }
 }
 

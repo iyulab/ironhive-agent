@@ -54,7 +54,7 @@ public sealed class McpHeaderSourceTests : IDisposable
     }
 
     [Fact]
-    public async Task AFileSource_IsReReadWhenTheFileChanges_AndNotBefore()
+    public async Task AFileSource_SendsWhatTheFileHoldsAtEachRequest()
     {
         var path = Path.Combine(_dir, "token");
         await File.WriteAllTextAsync(path, "Bearer one\n", Ct);
@@ -68,6 +68,66 @@ public sealed class McpHeaderSourceTests : IDisposable
         await client.GetAsync("https://example.test/mcp", Ct);
 
         Assert.Equal(["Bearer one", "Bearer one", "Bearer two-longer"], capture.Seen);
+    }
+
+    [Fact]
+    public async Task AFileSource_SeesAReplacementThatKeepsTheLengthAndTheWriteTime()
+    {
+        var path = Path.Combine(_dir, "token");
+        var written = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        await File.WriteAllTextAsync(path, "Bearer one", Ct);
+        File.SetLastWriteTimeUtc(path, written);
+        var capture = new Capture();
+        using var client = ClientWith(capture, "Authorization", McpHeaderSources.FromFile(path));
+
+        await client.GetAsync("https://example.test/mcp", Ct);
+        await File.WriteAllTextAsync(path, "Bearer two", Ct);
+        File.SetLastWriteTimeUtc(path, written);
+        await client.GetAsync("https://example.test/mcp", Ct);
+
+        Assert.Equal(["Bearer one", "Bearer two"], capture.Seen);
+    }
+
+    // A projected volume (a Kubernetes token or secret mount): the path is a link through a directory link, and a new value
+    // arrives by pointing the directory link at a new directory. Neither the path's length nor its write time moves.
+    [Fact]
+    public async Task AFileSource_FollowsARetargetedLink()
+    {
+        var token = Path.Combine(_dir, "token");
+        var data = Path.Combine(_dir, "..data");
+        foreach (var (stamp, value) in new[] { ("..a", "Bearer one"), ("..b", "Bearer two") })
+        {
+            Directory.CreateDirectory(Path.Combine(_dir, stamp));
+            await File.WriteAllTextAsync(Path.Combine(_dir, stamp, "token"), value, Ct);
+        }
+
+        try
+        {
+            Directory.CreateSymbolicLink(data, "..a");
+            File.CreateSymbolicLink(token, Path.Combine("..data", "token"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Assert.Skip("This account cannot create symbolic links.");
+        }
+
+        var capture = new Capture();
+        using var client = ClientWith(capture, "Authorization", McpHeaderSources.FromFile(token));
+
+        await client.GetAsync("https://example.test/mcp", Ct);
+        Directory.Delete(data);
+        Directory.CreateSymbolicLink(data, "..b");
+        await client.GetAsync("https://example.test/mcp", Ct);
+
+        Assert.Equal(["Bearer one", "Bearer two"], capture.Seen);
+    }
+
+    [Fact]
+    public async Task AFileSource_WhoseFileIsGone_HasNoValue()
+    {
+        var path = Path.Combine(_dir, "missing", "token");
+
+        Assert.Null(await McpHeaderSources.FromFile(path).GetAsync(Ct));
     }
 
     [Fact]

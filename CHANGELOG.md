@@ -6,6 +6,9 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 
 ## [Unreleased]
 
+### Fixed
+- **A `file:` header source sends the value the file holds now.** It kept the value it read first while the path's last-write time and length stayed the same, so a credential refreshed by swapping a link - a Kubernetes projected token or secret volume, where the path and its metadata never change - was sent stale for the life of the process, and so was a rewrite that kept both. The file is now read before every request; a missing file still fails the request. Affects 0.82.0 through 0.88.0.
+
 ### Added
 - **`IMcpPluginManager.ElicitationCompleted` reports a server's `notifications/elicitation/complete` to the host.** A wait still open inside its turn was already ended by the manager, which sent the call again; a call that was *released* (`CallAwaitingInput`, `mcp.elicitation.deferAfterSeconds`) has no wait left, so nothing heard the notification and only a host's own answer could send it again. The event carries the plugin and the elicitation id (`McpElicitationCompletedEventArgs`) and is raised for every such notification, also one no wait holds, so a host that keeps released calls can find the one on that question and call `ReissueAsync`. A subscriber that throws is logged and does not reach the server's notification dispatch. The interface member has an empty default, so a manager that does not hear notifications needs no change.
 

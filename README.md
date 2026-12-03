@@ -267,7 +267,7 @@ plugins:
   remote-tool:
     url: https://tools.example.com/mcp
     headerSources:
-      Authorization: file:/run/secrets/mcp-token   # the file holds the whole value: Bearer <token>; re-read when it changes
+      Authorization: file:/run/secrets/mcp-token   # the file holds the whole value: Bearer <token>; read before every request
       X-Api-Key: env:MCP_API_KEY                   # read on every request
 ```
 
