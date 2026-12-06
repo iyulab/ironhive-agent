@@ -12,7 +12,7 @@ public class ContextTokenCounterFamilyTests
     private const string JsonResult = "{\"items\":[{\"id\":1042,\"path\":\"src/a.cs\",\"size\":3381},{\"id\":1043,\"path\":\"src/b.cs\",\"size\":902}],\"total\":2}";
 
     [Theory]
-    [InlineData("gguf:qwen3-fast")]
+    [InlineData("unsloth/Qwen3.5-2B-GGUF")]
     [InlineData("gemma-4-E4B-it")]
     public void A_local_model_counts_json_with_its_family_ratios(string model)
     {
