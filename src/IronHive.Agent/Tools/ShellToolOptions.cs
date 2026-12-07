@@ -24,4 +24,12 @@ public sealed class ShellToolOptions
     /// </para>
     /// </remarks>
     public IReadOnlyCollection<string> RemoveEnvironmentVariables { get; init; } = [];
+
+    /// <summary>
+    /// More variables to remove, asked for before each command - for names the host learns after the tools are built, such as
+    /// the variables its MCP plugins' header sources read (<see cref="Mcp.McpHeaderSources.EnvironmentVariableOf"/>). Added to
+    /// <see cref="RemoveEnvironmentVariables"/>; <see langword="null"/> (default): none. It is called on the thread that starts
+    /// the command, so it must be safe to call while the host adds names.
+    /// </summary>
+    public Func<IEnumerable<string>>? MoreEnvironmentVariablesToRemove { get; init; }
 }

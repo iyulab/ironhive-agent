@@ -85,6 +85,7 @@ public class ToolProvider
     private readonly FileReadRules? _readRules;
     private readonly string[] _allowedRoots;
     private readonly string[] _removedEnvironmentVariables;
+    private readonly Func<IEnumerable<string>>? _moreRemovedEnvironmentVariables;
     private const int MaxFileSize = 1024 * 1024; // 1MB
     private const int MaxSearchedFiles = 2000; // files one GrepFiles call reads as text
     private const int MaxOpenedFiles = 5000; // files it opens, the binary and unreadable ones included
@@ -114,6 +115,7 @@ public class ToolProvider
     {
         _removedEnvironmentVariables = [.. (shellOptions?.RemoveEnvironmentVariables ?? [])
             .Where(name => !string.IsNullOrWhiteSpace(name))];
+        _moreRemovedEnvironmentVariables = shellOptions?.MoreEnvironmentVariablesToRemove;
         _writeInterceptor = options?.WriteInterceptor;
         _readRules = options?.ReadRules;
         _allowedRoots = [.. (options?.AllowedRoots ?? [])
@@ -704,7 +706,8 @@ public class ToolProvider
         };
 
         // The child starts from a copy of this process's environment; what the host keeps for itself is taken out of it.
-        foreach (var name in _removedEnvironmentVariables)
+        foreach (var name in _removedEnvironmentVariables.Concat(
+            (_moreRemovedEnvironmentVariables?.Invoke() ?? []).Where(name => !string.IsNullOrWhiteSpace(name))))
         {
             processInfo.Environment.Remove(name);
         }

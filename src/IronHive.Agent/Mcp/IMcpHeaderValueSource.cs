@@ -60,6 +60,22 @@ public static class McpHeaderSources
     }
 
     /// <summary>
+    /// The environment variable <paramref name="source"/> reads, with or without a scheme word - what a host keeps out of the
+    /// commands a model runs (<see cref="Tools.ShellToolOptions"/>). <see langword="null"/> for a file source and for a source
+    /// of the host's own, whose reads are not known here.
+    /// </summary>
+    public static string? EnvironmentVariableOf(IMcpHeaderValueSource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return source switch
+        {
+            EnvironmentHeaderSource environment => environment.VariableName,
+            SchemedHeaderSource schemed => EnvironmentVariableOf(schemed.Source),
+            _ => null,
+        };
+    }
+
+    /// <summary>
     /// Reads <c>env:NAME</c> or <c>file:PATH</c>, optionally after one scheme word and a space (<c>Bearer file:PATH</c>, see
     /// <see cref="WithScheme"/>); false (with the reason) for anything else.
     /// </summary>

@@ -1,3 +1,4 @@
+using IronHive.Agent.Mcp;
 using IronHive.Agent.Tools;
 using Microsoft.Extensions.AI;
 using Xunit;
@@ -63,6 +64,34 @@ public sealed class ExecuteCommandEnvironmentTests : IDisposable
         await tools.ExecuteCommand(Echo(_secretName), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal("secret-value-123", Environment.GetEnvironmentVariable(_secretName));
+    }
+
+    [Fact]
+    public async Task A_name_learned_after_the_tools_were_built_is_removed_from_the_next_command()
+    {
+        var learned = new List<string>();
+        var tools = new ToolProvider(_dir, options: null, new ShellToolOptions { MoreEnvironmentVariablesToRemove = () => learned });
+
+        var before = await tools.ExecuteCommand(Echo(_secretName), cancellationToken: TestContext.Current.CancellationToken);
+        learned.Add(_secretName);
+        var after = await tools.ExecuteCommand(Echo(_secretName), cancellationToken: TestContext.Current.CancellationToken);
+        var kept = await tools.ExecuteCommand(Echo(_keptName), cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Contains("secret-value-123", before);
+        Assert.DoesNotContain("secret-value-123", after);
+        Assert.Contains("kept-value-456", kept);
+    }
+
+    [Theory]
+    [InlineData("env:API_TOKEN", "API_TOKEN")]
+    [InlineData("Bearer env:API_TOKEN", "API_TOKEN")]
+    [InlineData("file:/run/token", null)]
+    [InlineData("Bearer file:/run/token", null)]
+    public void A_header_source_names_the_variable_it_reads(string text, string? expected)
+    {
+        Assert.True(McpHeaderSources.TryParse(text, out var source, out _));
+
+        Assert.Equal(expected, McpHeaderSources.EnvironmentVariableOf(source!));
     }
 
     [Fact]
