@@ -4,10 +4,17 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
-## [Unreleased]
+## [0.90.0] - 2026-12-07
 
 ### Added
 - **A header source can put a scheme before the value it reads.** `headerSources` accepts one word before the source (`Authorization: Bearer file:/var/run/secrets/token`; in code `McpHeaderSources.WithScheme`), so a file that holds a token alone - a Kubernetes projected token - needs no process that rewrites it with the scheme. A source with no value still fails the request. Values without a scheme word read as before.
+
+### Changed
+- **Breaking: with IronProw.Core 0.25.0, `ProviderKind.Frontier` is `ProviderKind.Cloud`.** Code that names the old member no longer compiles. Migration: replace `ProviderKind.Frontier` with `ProviderKind.Cloud`.
+- With FluxGuard 0.29.0 (which `IronHive.Agent.FluxGuard` carries), FluxGuard's local input pipeline blocks fewer inputs: punctuation such as the middle dot no longer counts as a look-alike letter, and Cyrillic or Greek letters count only inside words that also hold a Latin letter. The tool-call and tool-result checks of `IronHive.Agent.FluxGuard` do not run that pipeline and judge as before.
+
+### Dependencies
+- Re-pinned sibling package(s) `FluxGuard.Remote` 0.28.0 -> 0.29.0, `Ironbees.Autonomous` 0.33.0 -> 0.33.1, `Ironbees.Core` 0.33.0 -> 0.33.1, `IronHive.Abstractions` 0.82.0 -> 0.83.0, `IronHive.Extensions.AI` 0.82.0 -> 0.83.0, `IronProw.Core` 0.24.0 -> 0.25.0.
 
 ## [0.89.0] - 2026-12-04
 
