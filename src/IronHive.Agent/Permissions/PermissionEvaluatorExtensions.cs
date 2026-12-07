@@ -42,6 +42,7 @@ public static class PermissionEvaluatorExtensions
                 return verdict.Action == PermissionAction.Allow
                     || (verdict.Action == PermissionAction.Ask
                         && IsUnder(searchDirectory, file)
+                        && LeadsUnder(searchDirectory, file)
                         && AskedWithTheSearch(evaluator.EvaluateRead(searchDirectory), verdict));
             },
         };
@@ -66,6 +67,16 @@ public static class PermissionEvaluatorExtensions
         return !Path.IsPathRooted(relative)
             && relative != ".."
             && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+    }
+
+    // A link under the folder can lead anywhere: the answer given for the folder covers a file only where the file
+    // really is under it.
+    private static bool LeadsUnder(string directory, string file)
+    {
+        var searched = Path.GetFullPath(directory);
+        return LinkedPath.Follow(searched, searched) is { } folder
+            && LinkedPath.Follow(Path.GetFullPath(file), searched) is { } opened
+            && IsUnder(folder, opened);
     }
 
     // Whether the question a person answered for the search directory is the question ReadFile would put about the file. The

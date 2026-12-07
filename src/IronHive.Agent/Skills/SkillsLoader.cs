@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Text;
 using IronHive.Agent.Context;
+using IronHive.Agent.Permissions;
 using Microsoft.Extensions.AI;
 
 namespace IronHive.Agent.Skills;
@@ -150,7 +151,11 @@ public sealed class SkillsLoader
         var skillDir = Path.GetFullPath(skill.Directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var full = Path.GetFullPath(Path.Combine(skillDir, path));
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (!full.StartsWith(skillDir, comparison))
+        // Links are followed too: one inside the skill that points elsewhere is not a file of the skill.
+        if (!full.StartsWith(skillDir, comparison)
+            || LinkedPath.Follow(skillDir, skillDir) is not { } home
+            || LinkedPath.Follow(full, skillDir) is not { } opened
+            || !opened.StartsWith(Path.TrimEndingDirectorySeparator(home) + Path.DirectorySeparatorChar, comparison))
         {
             return $"'{path}' is outside the skill '{skill.Name}' and cannot be read through it. Paths are relative to the skill's directory.";
         }

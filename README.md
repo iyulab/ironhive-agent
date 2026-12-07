@@ -724,12 +724,23 @@ as every rule does on Windows and macOS (a case-sensitive macOS volume is not de
 A rule is matched against the file a path opens: `..`, Windows device prefixes (`\\?\C:\`, `\\.\C:\`, `\??\C:\`) and
 NTFS stream names (`dir::$INDEX_ALLOCATION`) are resolved first. Some names cannot be resolved to a drive path - a network
 share of a local folder (`\\localhost\C$`), a volume or `GLOBALROOT` name: no `Read` or `Edit` rule speaks about them, so
-without an `ExternalDirectory` rule they get the default action, and a default of `Allow` becomes a question. Links, `subst`
+without an `ExternalDirectory` rule they get the default action, and a default of `Allow` becomes a question. `subst`
 drives and mapped drives are judged by the text of the path. Behind `\\?\` and `\??\`, and before a stream suffix, Windows
 keeps a name that ends in a dot or a space as written, so it is another file than its ordinary spelling: a rule for that
 spelling cannot allow it (a `deny` for it still holds, and a default of `Allow` becomes a question). Where the model must stay
 inside certain folders, set
 `FileToolOptions.AllowedRoots`.
+
+A symbolic link or a junction anywhere in a path is followed, and the place it leads to answers to the rules as well as the
+path as written: the stricter verdict wins, so a refusal that names either one holds. A link inside the working directory
+that points out of it is outside it (`OutsideWorkingDirectory`), and needs an `ExternalDirectory` rule for the real folder;
+one that stays inside and leads to an allowed place works as before. This also covers deleting or moving the link itself,
+and `AllowedRoots`, which a path has to be under both as written and where it leads. Without `ReadRules`, a search does not
+read a file that a link takes out of the folder searched (it names it, so the model can ask with `ReadFile`); with them,
+`MayReturnContent` is asked about the matched path and about where the link leads, which may lie outside the folder searched.
+`load_skill` does not follow a link out of a skill. Links that loop are never allowed. When the working directory is itself on a network share, links are
+followed within that share; no other network name is opened to look for links. The check is made before the tool opens the
+file, so a link changed in between is not seen, and a hard link is an ordinary file.
 
 **Edit** — Allow `src/**/*` and `tests/**/*`; Ask on `*.json`, `*.yaml`, `*.yml`
 

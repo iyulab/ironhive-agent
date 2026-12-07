@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using IronHive.Agent.Invocation;
+using IronHive.Agent.Permissions;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.FileSystemGlobbing;
 using Microsoft.Extensions.FileSystemGlobbing.Abstractions;
@@ -593,13 +594,14 @@ public class ToolProvider
         }
 
         // Decided before anything is read: even "this file has a match" would be content of a file that is not to be read
-        var (searchable, withheld) = SplitByContent(basePath, files);
+        var (searchable, withheld, linkedOut) = SplitByContent(basePath, files);
         var unreadable = new List<string>();
         var binary = new List<string>();
         var filesRead = 0;
         var notLookedAt = 0;
         string Notes() =>
-            LimitNote(filesRead, notLookedAt) + NotSearchedNote(withheld) + BinaryNote(binary) + UnreadableNote(unreadable) + linkNote;
+            LimitNote(filesRead, notLookedAt) + NotSearchedNote(withheld) + LinkedOutNote(linkedOut) + BinaryNote(binary)
+            + UnreadableNote(unreadable) + linkNote;
 
         var sb = new StringBuilder();
         var matchCount = 0;
@@ -838,6 +840,7 @@ public class ToolProvider
     // climbs out, up to the base's own ancestors - the base itself was judged when it was resolved).
     private List<FilePatternMatch> VisibleMatches(string basePath, PatternMatchingResult result)
     {
+        using var pass = LinkedPath.RememberForOnePass();
         if (_readRules is null)
         {
             return [.. result.Files.Where(file => IsWithinAllowedRoots(Path.GetFullPath(Path.Combine(basePath, file.Path))))];
@@ -997,32 +1000,49 @@ public class ToolProvider
             : $"\nNote: directory links were not entered: {FewOf(names)}. Pass a link as the base directory to look inside it.";
     }
 
-    // The matched files a search may read, and those whose content the read rules keep from it
-    private (List<FilePatternMatch> Searchable, List<string> Withheld) SplitByContent(string basePath, List<FilePatternMatch> files)
+    // The matched files a search may read; those whose content the read rules keep from it; and, where there are no rules
+    // to decide, those a link takes out of the searched folder - the search was judged by that folder, not by them. Rules
+    // are asked about a linked file both as it was matched and as where it leads.
+    private (List<FilePatternMatch> Searchable, List<string> Withheld, List<string> LinkedOut) SplitByContent(
+        string basePath, List<FilePatternMatch> files)
     {
-        if (_readRules is null)
-        {
-            return (files, []);
-        }
-
         var searchable = new List<FilePatternMatch>(files.Count);
         var withheld = new List<string>();
+        var linkedOut = new List<string>();
+        using var pass = LinkedPath.RememberForOnePass();
+
         foreach (var file in files)
         {
             var full = Path.GetFullPath(Path.Combine(basePath, file.Path));
-            if (_readRules.MayReturnContent(basePath, full))
+            var opened = Opened(basePath, full);
+            if (_readRules is null)
             {
-                searchable.Add(file);
+                if (opened is not { Out: false })
+                {
+                    linkedOut.Add(AsFileArgument(full));
+                    continue;
+                }
             }
-            else
+            else if (!_readRules.MayReturnContent(basePath, full)
+                || opened is not var (place, _)
+                || (place != full && !_readRules.MayReturnContent(basePath, place)))
             {
                 withheld.Add(AsFileArgument(full));
+                continue;
             }
+
+            searchable.Add(file);
         }
 
         withheld.Sort(StringComparer.Ordinal);
-        return (searchable, withheld);
+        linkedOut.Sort(StringComparer.Ordinal);
+        return (searchable, withheld, linkedOut);
     }
+
+    private static string LinkedOutNote(List<string> linkedOut) =>
+        linkedOut.Count == 0
+            ? string.Empty
+            : $"\nNote: not searched, because a link leads out of the folder searched: {FewOf(linkedOut)}. Read such a file with ReadFile.";
 
     private static string LimitNote(int filesRead, int notLookedAt)
     {
@@ -1070,6 +1090,9 @@ public class ToolProvider
     private static string FewOf(List<string> names) =>
         string.Join(", ", names.Take(5)) + (names.Count > 5 ? $", ... ({names.Count} in all)" : string.Empty);
 
+    // The path as written has to be under a root, and so does the place it leads to once every link in it is followed - the
+    // roots followed the same way, so a root that is itself reached through a link still holds its own files. Links that
+    // cannot be followed lead nowhere a boundary can vouch for.
     private bool IsWithinAllowedRoots(string fullPath)
     {
         if (_allowedRoots.Length == 0)
@@ -1077,19 +1100,45 @@ public class ToolProvider
             return true;
         }
 
+        return _allowedRoots.Where(root => IsAtOrUnder(root, fullPath)).Any(written =>
+            LinkedPath.Follow(fullPath, written) is { } real
+            && _allowedRoots.Any(root => IsAtOrUnder(LinkedPath.Follow(root, root) ?? root, real)));
+    }
+
+    private static bool IsAtOrUnder(string directory, string fullPath)
+    {
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         var candidate = Path.TrimEndingDirectorySeparator(fullPath);
+        var root = Path.TrimEndingDirectorySeparator(directory);
 
-        foreach (var root in _allowedRoots)
+        return candidate.Equals(root, comparison) || candidate.StartsWith(EndWithSeparator(root), comparison);
+    }
+
+    // What opening a matched file really opens: the path itself when no link below the searched folder takes part, else the
+    // place the link leads to - spelled under the searched folder where it stays under it. Null when it cannot be followed.
+    // For a pattern that climbs out by its own "..", the folder that counts is the one both are under.
+    private static (string Place, bool Out)? Opened(string basePath, string fullPath)
+    {
+        var anchor = basePath;
+        while (!IsAtOrUnder(anchor, fullPath) && Path.GetDirectoryName(anchor) is { } parent)
         {
-            if (candidate.Equals(root, comparison)
-                || candidate.StartsWith(root + Path.DirectorySeparatorChar, comparison))
-            {
-                return true;
-            }
+            anchor = parent;
         }
 
-        return false;
+        if (LinkedPath.Follow(anchor, basePath) is not { } realAnchor || LinkedPath.Follow(fullPath, basePath) is not { } real)
+        {
+            return null;
+        }
+
+        var asNamed = Path.GetFullPath(Path.Combine(realAnchor, Path.GetRelativePath(anchor, fullPath)));
+        if (string.Equals(real, asNamed, StringComparison.Ordinal))
+        {
+            return (fullPath, false);
+        }
+
+        return IsAtOrUnder(realAnchor, real)
+            ? (Path.Combine(anchor, Path.GetRelativePath(realAnchor, real)), false)
+            : (real, true);
     }
 
     private static string FormatSize(long bytes) => bytes switch

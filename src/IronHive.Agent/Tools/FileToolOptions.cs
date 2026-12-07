@@ -19,11 +19,11 @@ public sealed class FileToolOptions
     /// confined to it lists it here.
     /// </para>
     /// <para>
-    /// The check is on the resolved path text. It does not follow symbolic links or junctions, so a call whose
-    /// path goes through a link inside a root reaches wherever the link points (a recursive listing or search does
-    /// not enter such a link on its own); and <c>ExecuteCommand</c> is a shell, which no
-    /// path check confines. A host that needs those closed has to withhold the shell tool and control
-    /// what the roots contain.
+    /// Symbolic links and junctions are followed: a path has to be under a root as written and also where it leads, so a
+    /// link inside a root that points out of all of them is refused. The check is made before the file is opened, so a
+    /// link changed in between is not seen, and a hard link is an ordinary file to it. <c>ExecuteCommand</c> is a shell,
+    /// which no path check confines. A host that needs those closed has to withhold the shell tool and control what the
+    /// roots contain.
     /// </para>
     /// </remarks>
     public IReadOnlyList<string> AllowedRoots { get; init; } = [];
@@ -45,8 +45,9 @@ public sealed class FileToolOptions
     /// and are judged on it by the permission rules before they run, so they do not use these rules.
     /// </para>
     /// <para>
-    /// The rules judge the text of a path, as <see cref="AllowedRoots"/> does and as the permission rules do for
-    /// <c>ReadFile</c>: a file reached through a link is judged by the link's path. With or without them, a recursive
+    /// A file reached through a link is judged by the link's path and by where it leads, as the permission rules judge
+    /// it for <c>ReadFile</c> and as <see cref="AllowedRoots"/> checks it: a search asks these rules about both, and
+    /// without them does not read a file that a link takes out of the folder searched. With or without them, a recursive
     /// <c>ListDirectory</c>, a <c>GlobFiles</c> and a <c>GrepFiles</c> do not enter a link to a directory below the folder
     /// they start in (a link back up the tree would never end).
     /// </para>

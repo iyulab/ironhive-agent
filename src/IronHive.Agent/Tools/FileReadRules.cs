@@ -25,6 +25,8 @@ public sealed record FileReadRules
     /// <remarks>
     /// A search cannot ask a question per file, and what it returns is content. Where <c>ReadFile</c> of a file would ask a
     /// person, answer <see langword="false"/> unless the search was already asked about on the same terms.
+    /// A file that a link takes somewhere else is asked about twice, as it was matched and as where it leads; either
+    /// <see langword="false"/> keeps it unread.
     /// </remarks>
     public required Func<string, string, bool> MayReturnContent { get; init; }
 }

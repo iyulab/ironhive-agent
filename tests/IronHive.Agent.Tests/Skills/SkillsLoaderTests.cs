@@ -79,6 +79,30 @@ public class SkillsLoaderTests : IDisposable
     }
 
     [Fact]
+    public async Task TheLoadTool_RefusesAFileThatALinkInsideTheSkillPointsOutTo()
+    {
+        Skill("pdf-processing", "Extract PDF text.", "See references");
+        var outside = Path.Combine(_dir, "outside");
+        Directory.CreateDirectory(outside);
+        await File.WriteAllTextAsync(Path.Combine(outside, "key.txt"), "s3cr3t-content", TestContext.Current.CancellationToken);
+        try
+        {
+            Directory.CreateSymbolicLink(Path.Combine(_dir, "root", "pdf-processing", "references"), outside);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Assert.Skip("This account cannot create symbolic links.");
+        }
+
+        var loader = Load();
+
+        var answer = await Invoke(loader.LoadTool, new { name = "pdf-processing", path = "references/key.txt" });
+
+        Assert.DoesNotContain("s3cr3t-content", answer);
+        Assert.Contains("outside the skill", answer);
+    }
+
+    [Fact]
     public async Task TheLoadTool_NamesTheAvailableSkills_WhenAskedForAnUnknownOne()
     {
         Skill("pdf-processing", "Extract PDF text.", "body");
