@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
-## [Unreleased]
+## [0.91.0] - 2026-12-08
 
 ### Changed
 - **Breaking: a path that goes through a symbolic link or a junction answers to the rules for where it leads, as well as for how it is written.** `PermissionEvaluator` (so `ToolCallPolicy` and `ToReadRules()`) and `FileToolOptions.AllowedRoots` looked at the text of a path only: a link inside the working directory that points out of it gave the file tools what lies behind it. Now the stricter of the two verdicts wins. A link that leads out is `OutsideWorkingDirectory` and needs an `ExternalDirectory` rule for the real folder, and under `AllowedRoots` it needs a root for it. Deleting or moving such a link is judged the same way. Links that cannot be followed (a loop) are never allowed. `GrepFiles` no longer returns the lines of a file that a link takes out of the folder searched (it names the file instead); with `ReadRules`, the rules are asked about where the link leads as well as about the matched path (so a `MayReturnContent` of your own can be given a file outside the searched folder), and an approval given for a search does not cover it. `load_skill` refuses a file that a link inside a skill points out to. Not covered: a link changed between the check and the call, and hard links. Migration: where a link is meant to lead out (a linked package folder, a data folder mounted by a link), name the real folder in an `ExternalDirectory` rule, and in `AllowedRoots` where that is set.
