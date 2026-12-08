@@ -27,30 +27,7 @@ public sealed class LinkedPathBoundaryTests : IDisposable
         File.WriteAllText(_secret, "TOP-SECRET needle");
     }
 
-    public void Dispose()
-    {
-        if (Directory.Exists(_base))
-        {
-            // Links go first, so removing the tree never follows one.
-            RemoveLinks(new DirectoryInfo(_base));
-            Directory.Delete(_base, recursive: true);
-        }
-    }
-
-    private static void RemoveLinks(DirectoryInfo directory)
-    {
-        foreach (var entry in directory.GetFileSystemInfos())
-        {
-            if (entry.LinkTarget is not null)
-            {
-                entry.Delete();
-            }
-            else if (entry is DirectoryInfo child)
-            {
-                RemoveLinks(child);
-            }
-        }
-    }
+    public void Dispose() => LinkedTree.Delete(_base);
 
     private static void LinkDirectory(string link, string target)
     {

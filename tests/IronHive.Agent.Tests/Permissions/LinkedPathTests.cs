@@ -30,30 +30,7 @@ public sealed class LinkedPathTests : IDisposable
         File.WriteAllText(Path.Combine(_root, "src", "a.cs"), "code");
     }
 
-    public void Dispose()
-    {
-        if (Directory.Exists(_base))
-        {
-            // Links go first, so removing the tree never follows one.
-            RemoveLinks(new DirectoryInfo(_base));
-            Directory.Delete(_base, recursive: true);
-        }
-    }
-
-    private static void RemoveLinks(DirectoryInfo directory)
-    {
-        foreach (var entry in directory.GetFileSystemInfos())
-        {
-            if (entry.LinkTarget is not null)
-            {
-                entry.Delete();
-            }
-            else if (entry is DirectoryInfo child)
-            {
-                RemoveLinks(child);
-            }
-        }
-    }
+    public void Dispose() => LinkedTree.Delete(_base);
 
     private PermissionEvaluator Evaluator(
         PermissionAction defaultAction = PermissionAction.Deny,
@@ -199,6 +176,60 @@ public sealed class LinkedPathTests : IDisposable
         verdict.OutsideWorkingDirectory.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(PermissionAction.Allow, PermissionAction.Deny)]
+    [InlineData(PermissionAction.Deny, PermissionAction.Allow)]
+    public void AnExternalDirectoryRuleThatNamesALink_SpeaksAboutTheFolderByItsOwnNameToo(
+        PermissionAction action, PermissionAction defaultAction)
+    {
+        var alias = Path.Combine(_base, "alias");
+        LinkDirectory(alias, _outside);
+        var evaluator = Evaluator(defaultAction, external: new PermissionRule { Pattern = Slashed(alias) + "/**", Action = action });
+
+        evaluator.EvaluateRead(Path.Combine(alias, "secret.txt")).Action.Should().Be(action);
+        evaluator.EvaluateRead(Path.Combine(_outside, "secret.txt")).Action.Should().Be(action);
+        evaluator.EvaluateExternalDirectory(Path.Combine(_outside, "deep")).Action.Should().Be(action);
+    }
+
+    [Fact]
+    public void AnotherNameOfAnExternalFolder_AnswersToTheRuleForTheFolder_AndToARefusalOfThatName()
+    {
+        var other = Path.Combine(_base, "other");
+        LinkDirectory(other, _outside);
+        var allowed = Allow(Slashed(_outside) + "/**");
+        var file = Path.Combine(other, "secret.txt");
+
+        Evaluator(external: allowed).EvaluateRead(file).Action.Should().Be(PermissionAction.Allow);
+        Evaluator(external: [allowed, Deny(Slashed(other) + "/**")]).EvaluateRead(file).Action.Should().Be(PermissionAction.Deny);
+        // The other way round: a rule that matches only the name as written does not open the place it leads to.
+        Evaluator(external: Allow(Slashed(_base) + "/oth*/**")).EvaluateRead(file).Action.Should().Be(PermissionAction.Deny);
+    }
+
+    [Fact]
+    public void ALinkInAnExternalFolderNoRuleNames_IsNotItselfOpenedByTheRuleForItsTarget()
+    {
+        var elsewhere = Path.Combine(_base, "elsewhere");
+        Directory.CreateDirectory(elsewhere);
+        LinkDirectory(Path.Combine(elsewhere, "l"), _outside);
+        var evaluator = Evaluator(external: Allow(Slashed(_outside) + "/**"));
+
+        evaluator.EvaluateEdit(Path.Combine(elsewhere, "l", "made.txt")).Action.Should().Be(PermissionAction.Allow);
+        evaluator.EvaluateDelete(Path.Combine(elsewhere, "l")).Action.Should().Be(PermissionAction.Deny);
+        evaluator.EvaluateEdit(Path.Combine(elsewhere, "l") + Path.DirectorySeparatorChar).Action.Should().Be(PermissionAction.Deny);
+    }
+
+    [Fact]
+    public void AnAllowedLinkToAFolderWithAWildcardInItsName_DoesNotAllowTheFoldersNextToIt()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows names cannot hold a wildcard.");
+        Directory.CreateDirectory(Path.Combine(_base, "a?"));
+        Directory.CreateDirectory(Path.Combine(_base, "ab"));
+        LinkDirectory(Path.Combine(_base, "data"), Path.Combine(_base, "a?"));
+
+        Evaluator(external: Allow(_base + "/data/**")).EvaluateRead(Path.Combine(_base, "ab", "x")).Action
+            .Should().Be(PermissionAction.Deny);
+    }
+
     [Fact]
     public void UnderADefaultOfAsk_TheQuestionSaysThatTheLinkLeavesTheWorkingDirectory()
     {
@@ -207,7 +238,7 @@ public sealed class LinkedPathTests : IDisposable
         var verdict = Evaluator(PermissionAction.Ask).EvaluateRead("t/secret.txt");
 
         verdict.Action.Should().Be(PermissionAction.Ask);
-        verdict.Reason.Should().Contain("link").And.Contain(Slashed(Path.Combine(_outside, "secret.txt")));
+        verdict.Reason.Should().Contain("link").And.Contain("/outside/secret.txt");
     }
 
     [Fact]

@@ -734,7 +734,11 @@ inside certain folders, set
 A symbolic link or a junction anywhere in a path is followed, and the place it leads to answers to the rules as well as the
 path as written: the stricter verdict wins, so a refusal that names either one holds. A link inside the working directory
 that points out of it is outside it (`OutsideWorkingDirectory`), and needs an `ExternalDirectory` rule for the real folder;
-one that stays inside and leads to an allowed place works as before. This also covers deleting or moving the link itself,
+one that stays inside and leads to an allowed place works as before. An `ExternalDirectory` rule may name its folder
+through a link (`/tmp` and `/var` are links on macOS): it speaks about the folder by that name and by its real path, as far as
+the folders before the first wildcard go. A path outside the working directory that no rule names as written is decided by
+the rule for where it leads, also where that allows more than the default action (not when the last name in the path is itself
+the link: deleting or moving it changes the folder it is in). This also covers deleting or moving the link itself,
 and `AllowedRoots`, which a path has to be under both as written and where it leads. Without `ReadRules`, a search does not
 read a file that a link takes out of the folder searched (it names it, so the model can ask with `ReadFile`); with them,
 `MayReturnContent` is asked about the matched path and about where the link leads, which may lie outside the folder searched.

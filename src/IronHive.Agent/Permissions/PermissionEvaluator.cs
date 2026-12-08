@@ -106,8 +106,8 @@ public class PermissionEvaluator : IPermissionEvaluator
         var resolved = ResolvePath(directoryPath);
         var verdict = AlongItsLinks(
             resolved,
-            EvaluateRules(_config.ExternalDirectory, resolved.AbsolutePath, forPaths: true),
-            led => EvaluateRules(_config.ExternalDirectory, led.AbsolutePath, forPaths: true, WhereThePatternLeads));
+            EvaluateExternalRules(resolved),
+            EvaluateExternalRules);
         return resolved.KeptAsWritten ? HeldAsAnUnresolvedName(verdict) : verdict;
     }
 
@@ -128,7 +128,7 @@ public class PermissionEvaluator : IPermissionEvaluator
         var verdict = AlongItsLinks(
             resolved,
             JudgeResolvedPath(rules, resolved),
-            led => JudgeResolvedPath(rules, led, WhereThePatternLeads));
+            led => JudgeResolvedPath(rules, led));
         return resolved.KeptAsWritten ? HeldAsAnUnresolvedName(verdict) : verdict;
     }
 
@@ -162,6 +162,15 @@ public class PermissionEvaluator : IPermissionEvaluator
         var moved = led.IsExternal != written.IsExternal
             || !string.Equals(led.RelativePath, written.RelativePath, StringComparison.Ordinal);
 
+        // Outside the working directory one folder can have many names. Where no rule speaks about the one written, the rule
+        // about the place itself decides - unless the last name is the link: deleting or moving it changes the folder it is in,
+        // which that rule does not speak about.
+        if (written.IsExternal && led.IsExternal && asWritten.MatchedRule is null && verdict.MatchedRule is not null
+            && !EndsInALink(written.Full, written.Root, full))
+        {
+            return verdict;
+        }
+
         // Between two verdicts of one strictness: the one that says the path leaves the working directory, then the one a
         // rule speaks in, then the one about the file that is really opened.
         var order = Strictness(verdict.Action).CompareTo(Strictness(asWritten.Action));
@@ -181,27 +190,45 @@ public class PermissionEvaluator : IPermissionEvaluator
         return verdict with { Reason = string.Join("; ", reasons.Where(reason => !string.IsNullOrEmpty(reason)).Distinct()) };
     }
 
+    private static bool EndsInALink(string path, string within, string followed)
+    {
+        var trimmed = Path.TrimEndingDirectorySeparator(path);
+        return Path.GetDirectoryName(trimmed) is not { } folder
+            || LinkedPath.Follow(folder, within) is not { } realFolder
+            || !string.Equals(
+                Path.Combine(realFolder, Path.GetFileName(trimmed)),
+                Path.TrimEndingDirectorySeparator(followed),
+                StringComparison.Ordinal);
+    }
+
     // An external-directory rule names a folder by its absolute path, which may itself go through a link (macOS keeps /tmp
-    // and /var that way): against a link-free path the rule speaks about the folder it names, wherever that really is.
-    private static string WhereThePatternLeads(PermissionRule rule)
+    // and /var that way): the rule speaks about the folder it names by that name and by the one it really has. Null when
+    // the two are the same.
+    private static string? WhereThePatternLeads(PermissionRule rule)
     {
         var wildcard = rule.Pattern.AsSpan().IndexOfAny('*', '?');
         var end = wildcard < 0 ? rule.Pattern.Length : rule.Pattern.LastIndexOf('/', wildcard);
         if (end <= 0)
         {
-            return rule.Pattern;
+            return null;
         }
 
         var named = rule.Pattern[..end];
-        if (!Path.IsPathFullyQualified(named))
+        if (!Path.IsPathFullyQualified(named) || named.Contains(' '))
         {
-            return rule.Pattern;
+            return null;
         }
 
         var full = Path.GetFullPath(named);
-        return LinkedPath.Follow(full) is { } real && !string.Equals(real, full, StringComparison.Ordinal)
-            ? InRuleSpelling(real).TrimEnd('/') + rule.Pattern[end..]
-            : rule.Pattern;
+        if (LinkedPath.Follow(full) is not { } real || string.Equals(real, full, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        // A '*' or '?' in a real name would be read as a wildcard, and allow the folders next to it.
+        return rule.Action == PermissionAction.Allow && real.AsSpan().ContainsAny('*', '?')
+            ? null
+            : InRuleSpelling(real).TrimEnd('/') + rule.Pattern[end..];
     }
 
     // Where such a path leads is not known, so it counts as outside: a verdict "no rule speaks about this folder" would
@@ -219,15 +246,17 @@ public class PermissionEvaluator : IPermissionEvaluator
             };
     }
 
-    private PermissionResult JudgeResolvedPath(
-        List<PermissionRule> rules, ResolvedPath resolved, Func<PermissionRule, string>? externalPatternOf = null)
+    private PermissionResult EvaluateExternalRules(ResolvedPath resolved) =>
+        EvaluateRules(_config.ExternalDirectory, resolved.AbsolutePath, forPaths: true, WhereThePatternLeads);
+
+    private PermissionResult JudgeResolvedPath(List<PermissionRule> rules, ResolvedPath resolved)
     {
         if (!resolved.IsExternal)
         {
             return EvaluateRules(rules, resolved.RelativePath, forPaths: true);
         }
 
-        var external = EvaluateRules(_config.ExternalDirectory, resolved.AbsolutePath, forPaths: true, externalPatternOf);
+        var external = EvaluateExternalRules(resolved);
         if (external.MatchedRule is not null)
         {
             return external with { OutsideWorkingDirectory = true };
@@ -463,7 +492,8 @@ public class PermissionEvaluator : IPermissionEvaluator
     }
 
     private PermissionResult EvaluateRules(
-        List<PermissionRule> rules, string target, bool forPaths = false, Func<PermissionRule, string>? patternOf = null)
+        List<PermissionRule> rules, string target, bool forPaths = false,
+        Func<PermissionRule, string?>? otherPatternOf = null)
     {
         // Handle empty/null targets. A name made of blanks is still a name the rules can match.
         if (string.IsNullOrEmpty(target))
@@ -488,7 +518,8 @@ public class PermissionEvaluator : IPermissionEvaluator
         // built-in rules are listed before the ones a host adds, so list order must not let an allow override an added deny.
         // Rules that agree keep their list order.
         var matchingRules = rules
-            .Where(r => MatchesPattern(target, patternOf?.Invoke(r) ?? r.Pattern, forPaths, IgnoresCase(r, forPaths)))
+            .Where(r => MatchesPattern(target, r.Pattern, forPaths, IgnoresCase(r, forPaths))
+                || (otherPatternOf?.Invoke(r) is { } other && MatchesPattern(target, other, forPaths, IgnoresCase(r, forPaths))))
             .OrderByDescending(r => r.Priority)
             .ThenByDescending(r => Strictness(r.Action))
             .ToList();

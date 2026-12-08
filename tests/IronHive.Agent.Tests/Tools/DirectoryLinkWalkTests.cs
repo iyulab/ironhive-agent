@@ -34,30 +34,10 @@ public class DirectoryLinkWalkTests : IDisposable
     {
         foreach (var directory in new[] { _root, _outside })
         {
-            if (Directory.Exists(directory))
-            {
-                RemoveLinks(directory);
-                Directory.Delete(directory, true);
-            }
+            LinkedTree.Delete(directory);
         }
 
         GC.SuppressFinalize(this);
-    }
-
-    // Each link is removed by itself first: the recursive delete fails on a junction ("The parameter is incorrect")
-    private static void RemoveLinks(string directory)
-    {
-        foreach (var child in new DirectoryInfo(directory).GetDirectories())
-        {
-            if (child.LinkTarget is not null)
-            {
-                child.Delete();
-            }
-            else
-            {
-                RemoveLinks(child.FullName);
-            }
-        }
     }
 
     // A directory symbolic link, or on Windows - where an account without the privilege cannot make one - a junction, which
