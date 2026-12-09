@@ -1,3 +1,4 @@
+using System.Buffers;
 using Microsoft.Extensions.AI;
 
 namespace IronHive.Agent.Context;
@@ -153,6 +154,37 @@ public class KeywordToolRetriever : IToolRetriever
 
     private static readonly char[] AliasWordSeparators = [' ', '\t', '-', '_'];
 
+    private static readonly SearchValues<char> WordPunctuation =
+        SearchValues.Create("_-.,/()[]{}:;\"'");
+
+    /// <summary>
+    /// Splits text into words at any whitespace (line breaks, tabs and non-breaking spaces included) and at the
+    /// punctuation that joins identifiers, so a word that starts a line is a word like any other.
+    /// </summary>
+    private static List<string> SplitWords(string text)
+    {
+        var words = new List<string>();
+        var start = -1;
+        for (var i = 0; i <= text.Length; i++)
+        {
+            var isSeparator = i == text.Length || char.IsWhiteSpace(text[i]) || WordPunctuation.Contains(text[i]);
+            if (isSeparator)
+            {
+                if (start >= 0)
+                {
+                    words.Add(text[start..i]);
+                    start = -1;
+                }
+            }
+            else if (start < 0)
+            {
+                start = i;
+            }
+        }
+
+        return words;
+    }
+
     /// <summary>
     /// Fraction of a tool's own tokens that the query covers.
     /// </summary>
@@ -199,8 +231,7 @@ public class KeywordToolRetriever : IToolRetriever
         }
 
         var tokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var separators = new[] { ' ', '_', '-', '.', ',', '/', '(', ')', '[', ']', '{', '}', ':', ';', '"', '\'' };
-        var parts = text.Split(separators, StringSplitOptions.RemoveEmptyEntries);
+        var parts = SplitWords(text);
 
         foreach (var part in parts)
         {

@@ -70,4 +70,26 @@ public class ToolRetrievalAliasScriptTests
     {
         Assert.False(KeywordToolRetriever.MatchesAnyAlias(KeywordToolRetriever.Tokenize("전체 목록"), ["전"]));
     }
+
+    [Theory]
+    [InlineData("hello\n규칙을 바꿔 줘")]
+    [InlineData("hello\r\n\r\n규칙을 바꿔 줘")]
+    [InlineData("[WorkingPath: /x]\n\n규칙을 바꿔 줘")]
+    [InlineData("hello\t규칙을 바꿔 줘")]
+    [InlineData("hello\nrule changes")]
+    [InlineData("hello\u00A0규칙을 바꿔 줘")]
+    public void AWordAfterALineBreakOrAnyWhitespace_IsAWordForAliases(string text)
+    {
+        // Context lines before the person's message are common; a line break must end a word like a space does.
+        Assert.True(KeywordToolRetriever.MatchesAnyAlias(KeywordToolRetriever.Tokenize(text), ["rule", "규칙"]));
+    }
+
+    [Fact]
+    public void ALineBreak_DoesNotJoinTwoWordsIntoOneToken()
+    {
+        var tokens = KeywordToolRetriever.Tokenize("hello\nworld");
+
+        Assert.Contains("hello", tokens);
+        Assert.Contains("world", tokens);
+    }
 }

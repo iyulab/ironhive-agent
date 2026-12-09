@@ -9,6 +9,9 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 ### Added
 - **A host can keep a variable out of the model's commands when it learns the name after the tools are built.** `ShellToolOptions.MoreEnvironmentVariablesToRemove` is asked before each command, and `McpHeaderSources.EnvironmentVariableOf(source)` gives the variable a plugin's header source reads (`env:NAME`, with or without a scheme word).
 
+### Fixed
+- **A retrieval alias matches a word that starts a line.** `KeywordToolRetriever` split the query only at spaces and punctuation, so a word after a line break, a tab or a non-breaking space was glued to the word before it: a Hangul alias ("규칙") never matched "규칙을" on the line after a context line, and an English alias missed a word that opened a line. Any whitespace now ends a word.
+
 ## [0.91.0] - 2026-12-08
 
 ### Changed
