@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
-## [Unreleased]
+## [0.92.0] - 2026-12-10
 
 ### Added
 - **A host can keep a variable out of the model's commands when it learns the name after the tools are built.** `ShellToolOptions.MoreEnvironmentVariablesToRemove` is asked before each command, and `McpHeaderSources.EnvironmentVariableOf(source)` gives the variable a plugin's header source reads (`env:NAME`, with or without a scheme word). The callback's result is read while the command is being prepared, so return a snapshot or a concurrent collection. A `file:` header source names no variable: keeping the model's commands away from that file is the host's rule to write.
