@@ -7,10 +7,10 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 ## [Unreleased]
 
 ### Added
-- **A host can keep a variable out of the model's commands when it learns the name after the tools are built.** `ShellToolOptions.MoreEnvironmentVariablesToRemove` is asked before each command, and `McpHeaderSources.EnvironmentVariableOf(source)` gives the variable a plugin's header source reads (`env:NAME`, with or without a scheme word).
+- **A host can keep a variable out of the model's commands when it learns the name after the tools are built.** `ShellToolOptions.MoreEnvironmentVariablesToRemove` is asked before each command, and `McpHeaderSources.EnvironmentVariableOf(source)` gives the variable a plugin's header source reads (`env:NAME`, with or without a scheme word). The callback's result is read while the command is being prepared, so return a snapshot or a concurrent collection. A `file:` header source names no variable: keeping the model's commands away from that file is the host's rule to write.
 
 ### Fixed
-- **A retrieval alias matches a word that starts a line.** `KeywordToolRetriever` split the query only at spaces and punctuation, so a word after a line break, a tab or a non-breaking space was glued to the word before it: a Hangul alias ("규칙") never matched "규칙을" on the line after a context line, and an English alias missed a word that opened a line. Any whitespace now ends a word.
+- **A retrieval alias matches a word that starts a line.** `KeywordToolRetriever` split the query only at spaces and punctuation, so a word after a line break, a tab or a non-breaking space was glued to the word before it: a Hangul alias ("규칙") never matched "규칙을" on the line after a context line, and an English alias missed a word that opened a line. Any whitespace now ends a word. Tool names and descriptions are split the same way, so a description that spans lines now counts its words one by one.
 
 ## [0.91.0] - 2026-12-08
 
