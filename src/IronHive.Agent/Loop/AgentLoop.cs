@@ -29,6 +29,13 @@ public class AgentLoop : IAgentLoop
     private readonly HostToolResultStage _hostResults;
     // The pipeline the chat client runs its calls through — a wrap-up runs the finishing calls left at the cap through it too.
     private readonly Invocation.ToolInvocationPipeline? _toolPipeline;
+    private readonly SteerInbox _steers = new();
+
+    /// <summary>
+    /// Steer messages a turn accepted but could not apply in another pass (it ended with calls left for the host, or with
+    /// its rounds spent): the next turn starts with them.
+    /// </summary>
+    private readonly List<ChatMessage> _carriedSteers = [];
 
     public AgentLoop(
         IChatClient chatClient,
@@ -179,6 +186,102 @@ public class AgentLoop : IAgentLoop
         // Set goal from first user message if context manager is present
         _contextManager?.SetGoalFromHistory(_history);
 
+        var produced = new List<ChatMessage>();
+        var toolCalls = new List<ToolCallResult>();
+        UsageDetails? usageDetails = null;
+        var text = string.Empty;
+        var reasoning = string.Empty;
+        IReadOnlyList<IronHive.Abstractions.Messages.Suggestion>? suggestions = null;
+        TurnStopReason stopReason;
+
+        _steers.Open();
+        produced.AddRange(ApplyCarriedSteers(started));
+        try
+        {
+            // One request per pass; another pass only for messages given to the running turn (Steer).
+            while (true)
+            {
+                var request = await RunRequestAsync(overrideOptions, TurnStopReasons.ToolRounds(produced), cancellationToken);
+                produced.AddRange(request.Produced);
+                toolCalls.AddRange(request.ToolCalls);
+                if (request.Usage is { } requestUsage)
+                {
+                    usageDetails ??= new UsageDetails();
+                    usageDetails.Add(requestUsage);
+                }
+
+                text = JoinParts(text, request.Text);
+                reasoning = JoinParts(reasoning, request.Reasoning);
+                suggestions = request.Suggestions ?? suggestions;
+                stopReason = request.StopReason;
+
+                if (!_steers.MayContinueAfter(request.Produced, request.StopReason))
+                {
+                    _carriedSteers.AddRange(_steers.Close());
+                    break;
+                }
+
+                var steers = _steers.CloseOrTake();
+                if (steers.Count == 0)
+                {
+                    break;
+                }
+
+                _history.AddRange(steers);
+                produced.AddRange(steers);
+            }
+        }
+        catch
+        {
+            KeepUnappliedSteers();
+            throw;
+        }
+
+        var added = TurnMessages.Of(started, produced);
+        var usage = MapUsage(usageDetails);
+
+        // Record usage for session tracking
+        if (usage is not null)
+        {
+            _usageTracker?.Record(usage);
+            _guards.RecordUsage(usage);
+        }
+
+        var content = text;
+        var thinking = LiveReasoning.ToThinkingContent(reasoning);
+        var addendum = await TurnObserverNotifier.NotifyAsync(
+            _turnObservers,
+            new TurnRecord { Content = content, ToolCalls = toolCalls, Usage = usage, ThinkingContent = thinking, StopReason = stopReason, Suggestions = suggestions, Messages = added },
+            cancellationToken);
+
+        return new AgentResponse
+        {
+            // The addendum rides at the end of Content so a consumer that only renders Content still
+            // shows it, and stays separately readable so it can be told apart from the model's words.
+            Content = addendum is null ? content : content + TurnObserverNotifier.AddendumSeparator + addendum,
+            HasTextOutput = content.Length > 0,
+            ToolCalls = toolCalls,
+            Usage = usage,
+            ThinkingContent = thinking,
+            Addendum = addendum,
+            Suggestions = suggestions,
+            StopReason = stopReason,
+            Messages = added
+        };
+    }
+
+    /// <summary>What one model request of a turn (with its step-limit closing request, if any) produced.</summary>
+    private sealed record RequestOutcome(
+        List<ChatMessage> Produced,
+        List<ToolCallResult> ToolCalls,
+        UsageDetails? Usage,
+        string Text,
+        string Reasoning,
+        IReadOnlyList<IronHive.Abstractions.Messages.Suggestion>? Suggestions,
+        TurnStopReason StopReason);
+
+    private async Task<RequestOutcome> RunRequestAsync(ChatOptions? overrideOptions, int priorToolRounds, CancellationToken cancellationToken)
+    {
         // Prepare history (compact if needed, inject goal reminder)
         var historyToSend = await PrepareHistoryForSendingAsync(cancellationToken);
 
@@ -186,7 +289,7 @@ public class AgentLoop : IAgentLoop
 
         var chatOptions = await CreateChatOptionsAsync(overrideOptions, cancellationToken);
         var response = await _guards.CallWithRecoveryAsync(
-            ct => _chatClient.GetResponseAsync(historyToSend, chatOptions, ct), cancellationToken, chatOptions?.Tools is { Count: > 0 });
+            ct => _steers.Around(() => _chatClient.GetResponseAsync(historyToSend, chatOptions, ct)), cancellationToken, chatOptions?.Tools is { Count: > 0 });
 
         // Suggestion blocks leave the answer before the caller or the history sees it
         var suggestions = new TurnSuggestions(_options.Suggestions).Strip(response.Messages);
@@ -197,7 +300,9 @@ public class AgentLoop : IAgentLoop
         var produced = new List<ChatMessage>(response.Messages);
 
         var toolCalls = ToolCallResultFactory.Extract(response, _toolPipeline?.Options);
-        var stopReason = TurnStopReasons.Classify(response.Messages, response.FinishReason, chatOptions?.Tools, TurnStopReasons.MaximumIterationsOf(_chatClient, chatOptions));
+        var stopReason = TurnStopReasons.Classify(
+            response.Messages, response.FinishReason, chatOptions?.Tools, TurnStopReasons.MaximumIterationsOf(_chatClient),
+            TurnStopReasons.TurnIterationsOf(_chatClient, chatOptions), priorToolRounds);
         var usageDetails = response.Usage;
         var text = response.Text ?? string.Empty;
         var reasoning = LiveReasoning.Extract(response);
@@ -246,38 +351,42 @@ public class AgentLoop : IAgentLoop
             }
         }
 
-        var added = TurnMessages.Of(started, produced);
-        var usage = MapUsage(usageDetails);
+        return new RequestOutcome(produced, toolCalls, usageDetails, text, reasoning ?? string.Empty, suggestions, stopReason);
+    }
 
-        // Record usage for session tracking
-        if (usage is not null)
+    /// <summary>
+    /// The turn ended without finishing: what <see cref="Steer"/> accepted but no round applied stays at the end of the
+    /// history, so the next turn (or <see cref="ContinueAsync(CancellationToken)"/>) answers it.
+    /// </summary>
+    private void KeepUnappliedSteers() => _history.AddRange(_steers.Close());
+
+    /// <summary>
+    /// Puts the steer messages an earlier turn could not apply into the history at the start of this turn — ahead of
+    /// <paramref name="started"/>, the message this turn starts with, since they were given first — and returns them.
+    /// </summary>
+    private List<ChatMessage> ApplyCarriedSteers(ChatMessage? started)
+    {
+        if (_carriedSteers.Count == 0)
         {
-            _usageTracker?.Record(usage);
-            _guards.RecordUsage(usage);
+            return [];
         }
 
-        var content = text;
-        var thinking = LiveReasoning.ToThinkingContent(reasoning);
-        var addendum = await TurnObserverNotifier.NotifyAsync(
-            _turnObservers,
-            new TurnRecord { Content = content, ToolCalls = toolCalls, Usage = usage, ThinkingContent = thinking, StopReason = stopReason, Suggestions = suggestions, Messages = added },
-            cancellationToken);
-
-        return new AgentResponse
+        var carried = new List<ChatMessage>(_carriedSteers);
+        _carriedSteers.Clear();
+        if (started is not null && _history.Count > 0 && ReferenceEquals(_history[^1], started))
         {
-            // The addendum rides at the end of Content so a consumer that only renders Content still
-            // shows it, and stays separately readable so it can be told apart from the model's words.
-            Content = addendum is null ? content : content + TurnObserverNotifier.AddendumSeparator + addendum,
-            HasTextOutput = content.Length > 0,
-            ToolCalls = toolCalls,
-            Usage = usage,
-            ThinkingContent = thinking,
-            Addendum = addendum,
-            Suggestions = suggestions,
-            StopReason = stopReason,
-            Messages = added
-        };
+            _history.InsertRange(_history.Count - 1, carried);
+        }
+        else
+        {
+            _history.AddRange(carried);
+        }
+
+        return carried;
     }
+
+    /// <inheritdoc />
+    public bool Steer(ChatMessage message) => _steers.TryAdd(UserTurn.Checked(message));
 
     /// <inheritdoc />
     public IAsyncEnumerable<AgentResponseChunk> RunStreamingAsync(string prompt, CancellationToken cancellationToken = default)
@@ -345,67 +454,119 @@ public class AgentLoop : IAgentLoop
         // Set goal from first user message if context manager is present
         _contextManager?.SetGoalFromHistory(_history);
 
-        // Prepare history (compact if needed, inject goal reminder)
-        var historyToSend = await PrepareHistoryForSendingAsync(cancellationToken);
-
-        _guards.ThrowIfUsageLimitExceeded();
-
-        var chatOptions = await CreateChatOptionsAsync(overrideOptions, cancellationToken);
+        var produced = new List<ChatMessage>();
+        var rounds = new List<StreamedRound>();
         var streamedSuggestions = new TurnSuggestions(_options.Suggestions);
-        var round = new StreamedRound();
-        await foreach (var chunk in StreamRoundAsync(historyToSend, chatOptions, round, streamedSuggestions, textPrefix: null, cancellationToken))
+        var streamedStopReason = TurnStopReason.Completed;
+
+        _steers.Open();
+        var finished = false;
+        foreach (var carried in ApplyCarriedSteers(started))
         {
-            yield return chunk;
+            produced.Add(carried);
+            yield return new AgentResponseChunk { SteerApplied = carried };
         }
 
-        // Add the turn to history for multi-turn conversations. Rebuilt to the same shape the
-        // non-streaming path leaves behind -- tool results included, and in the order they arrived.
-        var turnMessages = round.History.Build();
-        var streamedStopReason = TurnStopReasons.Classify(turnMessages, round.FinishReason, chatOptions?.Tools, TurnStopReasons.MaximumIterationsOf(_chatClient, chatOptions));
-        _history.AddRange(turnMessages);
-        _hostResults.MarkProduced(turnMessages);
-        var produced = new List<ChatMessage>(turnMessages);
-        var rounds = new List<StreamedRound> { round };
-
-        // At the iteration cap, one closing request instead of ending the turn there (AgentOptions.WrapUpAtStepLimit)
-        if (streamedStopReason == TurnStopReason.StepLimit && _options.WrapUpAtStepLimit is { } wrapUp)
+        try
         {
-            // The calls left at the cap: the finishing ones run, the others are answered as not run.
-            var prelude = await StepLimitWrapUps.ClosingMessagesAsync(
-                turnMessages, wrapUp, chatOptions?.Tools, _toolPipeline, _history, cancellationToken);
-            _history.AddRange(prelude.Messages);
-            _hostResults.MarkProduced(prelude.Messages);
-            produced.AddRange(prelude.Messages);
-            round.ToolResults.AddRange(prelude.Results);
-            foreach (var arrived in ToolCallResultFactory.ForArrivedResults(round.ToolCalls, [.. prelude.Ran], _toolPipeline?.Options))
+            // One request per pass; another pass only for messages given to the running turn (Steer).
+            while (true)
             {
-                yield return new AgentResponseChunk { ToolResult = arrived };
-            }
+                var passStart = produced.Count;
+                var priorToolRounds = TurnStopReasons.ToolRounds(produced);
+                // Prepare history (compact if needed, inject goal reminder)
+                var historyToSend = await PrepareHistoryForSendingAsync(cancellationToken);
 
-            if (prelude.Terminated)
-            {
-                // A finishing call ended the turn: no closing request.
-                streamedStopReason = TurnStopReason.ToolTerminated;
-            }
-            else
-            {
-                var closingHistory = await PrepareHistoryForSendingAsync(cancellationToken);
                 _guards.ThrowIfUsageLimitExceeded();
-                var closingOptions = StepLimitWrapUps.Options(chatOptions!, wrapUp);
-                var closingRound = new StreamedRound();
-                var separator = round.Text.Length > 0 ? TurnObserverNotifier.AddendumSeparator : null;
-                await foreach (var chunk in StreamRoundAsync(closingHistory, closingOptions, closingRound, streamedSuggestions, separator, cancellationToken))
+
+                var chatOptions = await CreateChatOptionsAsync(overrideOptions, cancellationToken);
+                var round = new StreamedRound();
+                var prefix = rounds.Any(r => r.Text.Length > 0) ? TurnObserverNotifier.AddendumSeparator : null;
+                await foreach (var chunk in StreamRoundAsync(historyToSend, chatOptions, round, streamedSuggestions, prefix, cancellationToken))
                 {
                     yield return chunk;
                 }
 
-                var closingMessages = closingRound.History.Build();
-                _history.AddRange(closingMessages);
-                _hostResults.MarkProduced(closingMessages);
-                produced.AddRange(closingMessages);
-                rounds.Add(closingRound);
-                streamedStopReason = StepLimitWrapUps.StopReason(
-                    TurnStopReasons.Classify(closingMessages, closingRound.FinishReason, closingOptions.Tools, TurnStopReasons.MaximumIterationsOf(_chatClient, closingOptions)));
+                // Add the turn to history for multi-turn conversations. Rebuilt to the same shape the
+                // non-streaming path leaves behind -- tool results included, and in the order they arrived.
+                var turnMessages = round.History.Build();
+                streamedStopReason = TurnStopReasons.Classify(
+                    turnMessages, round.FinishReason, chatOptions?.Tools, TurnStopReasons.MaximumIterationsOf(_chatClient),
+                    TurnStopReasons.TurnIterationsOf(_chatClient, chatOptions), priorToolRounds);
+                _history.AddRange(turnMessages);
+                _hostResults.MarkProduced(turnMessages);
+                produced.AddRange(turnMessages);
+                rounds.Add(round);
+
+                // At the iteration cap, one closing request instead of ending the turn there (AgentOptions.WrapUpAtStepLimit)
+                if (streamedStopReason == TurnStopReason.StepLimit && _options.WrapUpAtStepLimit is { } wrapUp)
+                {
+                    // The calls left at the cap: the finishing ones run, the others are answered as not run.
+                    var prelude = await StepLimitWrapUps.ClosingMessagesAsync(
+                        turnMessages, wrapUp, chatOptions?.Tools, _toolPipeline, _history, cancellationToken);
+                    _history.AddRange(prelude.Messages);
+                    _hostResults.MarkProduced(prelude.Messages);
+                    produced.AddRange(prelude.Messages);
+                    round.ToolResults.AddRange(prelude.Results);
+                    foreach (var arrived in ToolCallResultFactory.ForArrivedResults(round.ToolCalls, [.. prelude.Ran], _toolPipeline?.Options))
+                    {
+                        yield return new AgentResponseChunk { ToolResult = arrived };
+                    }
+
+                    if (prelude.Terminated)
+                    {
+                        // A finishing call ended the turn: no closing request.
+                        streamedStopReason = TurnStopReason.ToolTerminated;
+                    }
+                    else
+                    {
+                        var closingHistory = await PrepareHistoryForSendingAsync(cancellationToken);
+                        _guards.ThrowIfUsageLimitExceeded();
+                        var closingOptions = StepLimitWrapUps.Options(chatOptions!, wrapUp);
+                        var closingRound = new StreamedRound();
+                        var separator = rounds.Any(r => r.Text.Length > 0) ? TurnObserverNotifier.AddendumSeparator : null;
+                        await foreach (var chunk in StreamRoundAsync(closingHistory, closingOptions, closingRound, streamedSuggestions, separator, cancellationToken))
+                        {
+                            yield return chunk;
+                        }
+
+                        var closingMessages = closingRound.History.Build();
+                        _history.AddRange(closingMessages);
+                        _hostResults.MarkProduced(closingMessages);
+                        produced.AddRange(closingMessages);
+                        rounds.Add(closingRound);
+                        streamedStopReason = StepLimitWrapUps.StopReason(
+                            TurnStopReasons.Classify(closingMessages, closingRound.FinishReason, closingOptions.Tools, TurnStopReasons.MaximumIterationsOf(_chatClient, closingOptions)));
+                    }
+                }
+
+                if (!_steers.MayContinueAfter(produced.Skip(passStart), streamedStopReason))
+                {
+                    _carriedSteers.AddRange(_steers.Close());
+                    break;
+                }
+
+                var steers = _steers.CloseOrTake();
+                if (steers.Count == 0)
+                {
+                    break;
+                }
+
+                _history.AddRange(steers);
+                produced.AddRange(steers);
+                foreach (var steer in steers)
+                {
+                    yield return new AgentResponseChunk { SteerApplied = steer };
+                }
+            }
+
+            finished = true;
+        }
+        finally
+        {
+            if (!finished)
+            {
+                KeepUnappliedSteers();
             }
         }
 
@@ -482,7 +643,7 @@ public class AgentLoop : IAgentLoop
         IAsyncEnumerable<ChatResponseUpdate> stream;
         try
         {
-            stream = _chatClient.GetStreamingResponseAsync(historyToSend, chatOptions, cancellationToken);
+            stream = _steers.Around(_chatClient.GetStreamingResponseAsync(historyToSend, chatOptions, cancellationToken), cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -654,6 +815,7 @@ public class AgentLoop : IAgentLoop
     public void ClearHistory()
     {
         _contextManager?.ClearRetainedResults();
+        _carriedSteers.Clear();
         _history.Clear();
         _view.Reset();
         _stickyTools.Clear();

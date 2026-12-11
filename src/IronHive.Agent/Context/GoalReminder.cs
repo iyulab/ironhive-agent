@@ -67,7 +67,7 @@ public class GoalReminder
         => SetGoal(history.LastOrDefault(IsUserRequest));
 
     private static bool IsUserRequest(ChatMessage message)
-        => message.Role == ChatRole.User && !ContextManager.IsInjected(message);
+        => message.Role == ChatRole.User && !ContextManager.IsInjected(message) && !Loop.SteerInbox.IsSteer(message);
 
     private void SetGoal(ChatMessage? userMessage)
     {

@@ -64,6 +64,17 @@ internal static class TurnStopReasons
         return process is { } ceiling ? Math.Min(ceiling, turn) : turn;
     }
 
+    /// <summary>
+    /// The turn's own cap on tool rounds (<see cref="TurnLimits.WithMaxIterations"/> on <paramref name="options"/>), when the
+    /// pipeline has a <see cref="TurnLimitChatClient"/> to enforce it.
+    /// </summary>
+    public static int? TurnIterationsOf(IChatClient client, ChatOptions? options) =>
+        TurnLimits.MaxIterationsOf(options) is { } turn && client.GetService<TurnLimitChatClient>() is not null ? turn : null;
+
+    /// <summary>The tool rounds in <paramref name="messages"/>: assistant messages that call a tool.</summary>
+    public static int ToolRounds(IEnumerable<ChatMessage> messages) =>
+        messages.Count(m => m.Role == ChatRole.Assistant && m.Contents.OfType<FunctionCallContent>().Any());
+
     /// <summary>Classifies a turn from the messages it added to the history and the model's last finish reason.</summary>
     /// <param name="messages">The messages the turn added.</param>
     /// <param name="finishReason">The model's last finish reason.</param>
@@ -74,8 +85,14 @@ internal static class TurnStopReasons
     /// round's calls and makes one more request <b>without tools</b>, so the turn ends on text with no call left
     /// unanswered — and reads as completed unless the rounds are counted against the cap.
     /// </param>
+    /// <param name="turnIterations">
+    /// The turn's own cap (<see cref="TurnIterationsOf"/>), counted with <paramref name="priorToolRounds"/>: the rounds
+    /// earlier requests of the same turn ran (a turn that took a steer message runs more than one request).
+    /// </param>
+    /// <param name="priorToolRounds">Tool rounds of the turn before <paramref name="messages"/>.</param>
     public static TurnStopReason Classify(
-        IEnumerable<ChatMessage> messages, ChatFinishReason? finishReason, IList<AITool>? tools, int? maximumIterations = null)
+        IEnumerable<ChatMessage> messages, ChatFinishReason? finishReason, IList<AITool>? tools, int? maximumIterations = null,
+        int? turnIterations = null, int priorToolRounds = 0)
     {
         var turnMessages = messages as IReadOnlyList<ChatMessage> ?? [.. messages];
         var last = turnMessages.Count > 0 ? turnMessages[^1] : null;
@@ -95,8 +112,10 @@ internal static class TurnStopReasons
             return pending.All(c => hostRun.Contains(c.Name)) ? TurnStopReason.AwaitingHostTools : TurnStopReason.StepLimit;
         }
 
-        if (maximumIterations is { } cap && tools is { Count: > 0 }
-            && turnMessages.Count(m => m.Role == ChatRole.Assistant && m.Contents.OfType<FunctionCallContent>().Any()) >= cap)
+        var rounds = ToolRounds(turnMessages);
+        if (tools is { Count: > 0 }
+            && ((maximumIterations is { } cap && rounds >= cap)
+                || (turnIterations is { } turnCap && rounds + priorToolRounds >= turnCap)))
         {
             return TurnStopReason.StepLimit;
         }

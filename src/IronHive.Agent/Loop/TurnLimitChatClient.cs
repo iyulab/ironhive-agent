@@ -80,7 +80,7 @@ public sealed class TurnLimitChatClient : DelegatingChatClient
         for (var i = messages.Count - 1; i >= 0; i--)
         {
             var message = messages[i];
-            if (message.Role == ChatRole.User && !ContextManager.IsInjected(message))
+            if (message.Role == ChatRole.User && !ContextManager.IsInjected(message) && !SteerInbox.IsSteer(message))
             {
                 break;
             }

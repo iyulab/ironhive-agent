@@ -63,10 +63,20 @@ public sealed class ToolInvocationPipeline
         }
 
         var composed = next;
-        Invoker = (context, cancellationToken) =>
+        Invoker = async (context, cancellationToken) =>
         {
             Interlocked.Increment(ref _invocations);
-            return composed(context, cancellationToken);
+            var steers = Loop.SteerInbox.EnterToolCall();
+            try
+            {
+                return await composed(context, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                // A person's message waiting for the running turn (AgentLoop.Steer) ends the round after its last call,
+                // also when that call failed.
+                Loop.SteerInbox.EndRoundIfSteered(steers, context);
+            }
         };
     }
 

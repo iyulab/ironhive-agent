@@ -6,6 +6,17 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 
 ## [Unreleased]
 
+### Added
+- **A running turn can take the person's message without being cancelled.** `IAgentLoop.Steer(ChatMessage)` (implemented by
+  `AgentLoop`; the interface default returns `false`) accepts a user message while a turn runs and applies it at the next
+  round boundary: after every tool call of the current round has finished — none is interrupted or left without a
+  result — or after the answer being written. The turn then runs another round with it. Streamed turns report it as
+  `AgentResponseChunk.SteerApplied`; it is kept in `History` and `TurnRecord.Messages`; the rounds it adds count against
+  the turn's own tool-round cap, and a turn that reaches that cap across its rounds reports `StepLimit`. `false` means no
+  turn is running. A turn that ends with calls waiting for the host, with its rounds spent, or because a tool or guard
+  ended it does not run again: the next turn starts with the message. A message the turn could not apply (exception,
+  cancellation) stays at the end of `History`.
+
 ### Dependencies
 - Re-pinned third-party packages: `Microsoft.Bcl.Memory` 11.0.0 -> 11.0.1, `Microsoft.Extensions.AI` 11.0.0 -> 11.1.0, `Microsoft.Extensions.AI.Abstractions` 11.0.0 -> 11.1.0, `Microsoft.Extensions.AI.OpenAI` 11.0.0 -> 11.1.0, `Microsoft.Extensions.Caching.Memory` 11.0.0 -> 11.0.1, `Microsoft.Extensions.DependencyInjection` 11.0.0 -> 11.0.1, `Microsoft.Extensions.FileSystemGlobbing` 11.0.0 -> 11.0.1, `Microsoft.Extensions.Http` 11.0.0 -> 11.0.1, `Microsoft.Extensions.Http.Resilience` 11.0.0 -> 11.1.0, `Microsoft.Extensions.Logging.Abstractions` 11.0.0 -> 11.0.1, `Microsoft.Extensions.Options` 11.0.0 -> 11.0.1, `ModelContextProtocol` 2.4.0 -> 2.4.1, `YamlDotNet` 18.1.0 -> 18.1.1.
 

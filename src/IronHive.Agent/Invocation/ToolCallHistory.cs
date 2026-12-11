@@ -28,7 +28,7 @@ internal static class ToolCallHistory
         var start = 0;
         for (var i = all.Count - 1; i >= 0; i--)
         {
-            if (all[i].Role == ChatRole.User && !Context.ContextManager.IsInjected(all[i]))
+            if (all[i].Role == ChatRole.User && !Context.ContextManager.IsInjected(all[i]) && !Loop.SteerInbox.IsSteer(all[i]))
             {
                 start = i + 1;
                 break;

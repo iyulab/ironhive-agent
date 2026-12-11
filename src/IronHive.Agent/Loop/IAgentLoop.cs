@@ -78,6 +78,28 @@ public interface IAgentLoop
         => RunStreamingAsync(message, overrideOptions: null, cancellationToken);
 
     /// <summary>
+    /// Gives a running turn a message from the person — «not that site, the other one» — without cancelling it. The
+    /// message is applied at the next point where the conversation can take it: after the tool calls of the current round
+    /// have all finished (none is interrupted or left without a result), or after the answer being written, and the turn
+    /// goes on for another round with it. It is kept in <see cref="History"/> as a user message, appears in the turn's
+    /// <see cref="TurnRecord.Messages"/>, and a streamed turn reports it as <see cref="AgentResponseChunk.SteerApplied"/>.
+    /// The rounds it adds count against the turn's limits. If the turn ends without applying it (an exception, a
+    /// cancellation) it stays at the end of <see cref="History"/>, so the next turn or <see cref="ContinueAsync(CancellationToken)"/>
+    /// answers it. Safe to call from another thread while the turn runs.
+    /// </summary>
+    /// <param name="message">A <see cref="ChatRole.User"/> message with at least one content part.</param>
+    /// <returns>
+    /// True when the running turn took the message. False when no turn is running or this loop does not take messages
+    /// mid-turn (the default): send it as the next turn instead.
+    /// </returns>
+    /// <exception cref="ArgumentException"><paramref name="message"/> is not a user message, or has no content.</exception>
+    bool Steer(ChatMessage message)
+    {
+        UserTurn.Checked(message);
+        return false;
+    }
+
+    /// <summary>
     /// Continues the conversation from the current <see cref="History"/> without adding a user message:
     /// the second half of a host-executed tool round trip. A tool declared without an implementation
     /// (<c>AIFunctionFactory.CreateDeclaration</c>) stops the turn with its call pending in <see cref="History"/>
@@ -300,6 +322,12 @@ public record AgentResponseChunk
     /// written into conversation history.
     /// </remarks>
     public string? Addendum { get; init; }
+
+    /// <summary>
+    /// A message given to the running turn through <see cref="IAgentLoop.Steer"/>, at the point it was applied: the deltas
+    /// after this chunk answer it.
+    /// </summary>
+    public ChatMessage? SteerApplied { get; init; }
 }
 
 /// <summary>
