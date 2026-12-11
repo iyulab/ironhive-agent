@@ -21,6 +21,25 @@ internal static class LinkedPath
     /// </param>
     public static string? Follow(string fullPath, string? within = null)
     {
+        // Inside a pass the same path is followed again for every entry and every rule that names a folder: the answer is
+        // remembered with the links it read.
+        if (t_followed is { } followedBefore)
+        {
+            var key = (fullPath, within);
+            if (!followedBefore.TryGetValue(key, out var known))
+            {
+                known = FollowLinks(fullPath, within);
+                followedBefore[key] = known;
+            }
+
+            return known;
+        }
+
+        return FollowLinks(fullPath, within);
+    }
+
+    private static string? FollowLinks(string fullPath, string? within)
+    {
         var reached = Path.GetPathRoot(fullPath);
         if (string.IsNullOrEmpty(reached) || !IsLookedInto(fullPath, within))
         {
@@ -115,6 +134,15 @@ internal static class LinkedPath
     [ThreadStatic]
     private static Dictionary<string, string?>? t_seen;
 
+    [ThreadStatic]
+    private static Dictionary<(string Path, string? Within), string?>? t_followed;
+
+    [ThreadStatic]
+    private static int t_namesRead;
+
+    /// <summary>How many names this thread has asked the file system about (to tell whether a link is there).</summary>
+    internal static int NamesRead => t_namesRead;
+
     /// <summary>
     /// Until the result is disposed, what a name on this thread links to is read once and remembered. For a synchronous
     /// pass over many files of the same folders; a link changed during the pass is not seen, as one changed between a check
@@ -124,6 +152,7 @@ internal static class LinkedPath
     {
         var outermost = t_seen is null;
         t_seen ??= new Dictionary<string, string?>(StringComparer.Ordinal);
+        t_followed ??= [];
         return new Pass(outermost);
     }
 
@@ -134,6 +163,7 @@ internal static class LinkedPath
             if (outermost)
             {
                 t_seen = null;
+                t_followed = null;
             }
         }
     }
@@ -147,6 +177,7 @@ internal static class LinkedPath
             return remembered;
         }
 
+        t_namesRead++;
         var info = new FileInfo(path);
         var attributes = info.Attributes;
         var target = (int)attributes != -1 && (attributes & FileAttributes.ReparsePoint) != 0 ? info.LinkTarget : null;

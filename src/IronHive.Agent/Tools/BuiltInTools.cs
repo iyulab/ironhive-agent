@@ -901,6 +901,9 @@ public class ToolProvider
     // returned so the listing can say so.
     private (List<string> Dirs, List<string> Files, HashSet<string> Links) EnumerateVisible(string root, bool recursive)
     {
+        // Every entry is judged against the read rules, and outside the working directory against each external-directory
+        // rule: the links on the way are read once for the whole walk, as for a search.
+        using var pass = LinkedPath.RememberForOnePass();
         var dirs = new List<string>();
         var files = new List<string>();
         var links = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);

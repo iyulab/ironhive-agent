@@ -230,6 +230,59 @@ public class ReadFilterTests : IDisposable
     }
 
     [Fact]
+    public void A_recursive_listing_outside_the_working_directory_reads_each_name_once_whatever_the_rules()
+    {
+        var outside = Path.Combine(Path.GetTempPath(), $"read-filter-outside-{Guid.NewGuid():N}");
+        try
+        {
+            var entries = 0;
+            for (var a = 0; a < 4; a++)
+            {
+                for (var b = 0; b < 4; b++)
+                {
+                    var folder = Path.Combine(outside, $"a{a}", $"b{b}");
+                    Directory.CreateDirectory(folder);
+                    for (var f = 0; f < 10; f++)
+                    {
+                        File.WriteAllText(Path.Combine(folder, $"f{f}.txt"), "x");
+                        entries++;
+                    }
+
+                    entries++;
+                }
+
+                entries++;
+            }
+
+            // Rules that name other folders are asked about every entry as well, and each says where its folder leads.
+            var others = Enumerable.Range(0, 5)
+                .Select(i => new PermissionRule { Pattern = Path.Combine(Path.GetTempPath(), $"elsewhere-{i}").Replace('\\', '/') + "/**", Action = PermissionAction.Allow });
+            var evaluator = new PermissionEvaluator(new PermissionConfig
+            {
+                WorkingDirectory = _root,
+                DefaultAction = PermissionAction.Allow,
+                ExternalDirectory = [.. others, new PermissionRule { Pattern = outside.Replace('\\', '/') + "/**", Action = PermissionAction.Allow }],
+            });
+            var tools = new ToolProvider(_root, new FileToolOptions { ReadRules = evaluator.ToReadRules() });
+
+            var before = LinkedPath.NamesRead;
+            var listing = tools.ListDirectory(outside, recursive: true);
+            var read = LinkedPath.NamesRead - before;
+
+            listing.Should().Contain("f9.txt").And.NotContain("is not available");
+            // Each entry, its folders and each rule's folder once - not once per rule and per entry.
+            read.Should().BeLessThan(entries * 2 + 100);
+        }
+        finally
+        {
+            if (Directory.Exists(outside))
+            {
+                Directory.Delete(outside, true);
+            }
+        }
+    }
+
+    [Fact]
     public void Hits_are_counted_and_truncated_after_the_filter_so_hidden_files_never_take_a_slot()
     {
         var many = Path.Combine(_root, "many");
