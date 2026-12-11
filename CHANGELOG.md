@@ -24,6 +24,7 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 
 ### Dependencies
 - Re-pinned third-party packages: `Microsoft.Bcl.Memory` 11.0.0 -> 11.0.1, `Microsoft.Extensions.AI` 11.0.0 -> 11.1.0, `Microsoft.Extensions.AI.Abstractions` 11.0.0 -> 11.1.0, `Microsoft.Extensions.AI.OpenAI` 11.0.0 -> 11.1.0, `Microsoft.Extensions.Caching.Memory` 11.0.0 -> 11.0.1, `Microsoft.Extensions.DependencyInjection` 11.0.0 -> 11.0.1, `Microsoft.Extensions.FileSystemGlobbing` 11.0.0 -> 11.0.1, `Microsoft.Extensions.Http` 11.0.0 -> 11.0.1, `Microsoft.Extensions.Http.Resilience` 11.0.0 -> 11.1.0, `Microsoft.Extensions.Logging.Abstractions` 11.0.0 -> 11.0.1, `Microsoft.Extensions.Options` 11.0.0 -> 11.0.1, `ModelContextProtocol` 2.4.0 -> 2.4.1, `YamlDotNet` 18.1.0 -> 18.1.1.
+- Re-pinned sibling package(s) `IndexThinking` 0.34.0 -> 0.34.1, `Ironbees.Autonomous` 0.33.1 -> 0.33.2, `Ironbees.Core` 0.33.1 -> 0.33.2, `IronHive.Abstractions` 0.83.0 -> 0.84.1, `IronHive.Extensions.AI` 0.83.0 -> 0.84.1.
 
 ## [0.92.0] - 2026-12-10
 
