@@ -10,6 +10,7 @@ using NSubstitute.ExceptionExtensions;
 
 namespace IronHive.Agent.Tests.Delegation;
 
+/// <summary>The delegation tools over the Ironbees runner (<see cref="IronbeesAgentRunner"/>).</summary>
 public class DelegationToolsTests
 {
     private static IAgent Definition(string name, string description = "Looks things up.")
@@ -50,10 +51,10 @@ public class DelegationToolsTests
                 Arg.Do<string>(i => input = i), Arg.Do<ProcessOptions>(o => sent = o), Arg.Any<CancellationToken>())
             .Returns(new AgentRunResult { Text = "found it" });
 
-        var tool = DelegationTools.Create(orchestrator, new DelegatedAgent
+        var tool = DelegationTools.Create(new IronbeesAgentRunner(orchestrator, new DelegatedAgent
         {
             AgentName = "research", Model = "fast-model", ThinkingEffort = ThinkingEffort.Low, MaxTokens = 500, MaxToolTurns = 4,
-        });
+        }));
 
         var output = await InvokeAsync(tool, "find the config file", "the repo is a .NET solution");
 
@@ -70,7 +71,7 @@ public class DelegationToolsTests
     [Fact]
     public void TheToolIsNamedAndDescribedFromTheAgentDefinition()
     {
-        var tool = DelegationTools.Create(Orchestrator("code.review", "Reviews a diff."), new DelegatedAgent { AgentName = "code.review" });
+        var tool = DelegationTools.Create(new IronbeesAgentRunner(Orchestrator("code.review", "Reviews a diff."), new DelegatedAgent { AgentName = "code.review" }));
 
         Assert.Equal("code_review", tool.Name);
         Assert.Equal("Reviews a diff.", tool.Description);
@@ -82,7 +83,7 @@ public class DelegationToolsTests
         var orchestrator = Substitute.For<IAgentOrchestrator>();
 
         var ex = Assert.Throws<InvalidOperationException>(
-            () => DelegationTools.Create(orchestrator, new DelegatedAgent { AgentName = "ghost" }));
+            () => DelegationTools.Create(new IronbeesAgentRunner(orchestrator, new DelegatedAgent { AgentName = "ghost" })));
 
         Assert.Contains("ghost", ex.Message);
     }
@@ -91,7 +92,7 @@ public class DelegationToolsTests
     public void AnAgentWithNoDescription_FailsAtCreation_BecauseTheModelChoosesFromIt()
     {
         var ex = Assert.Throws<InvalidOperationException>(
-            () => DelegationTools.Create(Orchestrator(description: ""), new DelegatedAgent { AgentName = "research" }));
+            () => DelegationTools.Create(new IronbeesAgentRunner(Orchestrator(description: ""), new DelegatedAgent { AgentName = "research" })));
 
         Assert.Contains("description", ex.Message);
     }
@@ -108,7 +109,7 @@ public class DelegationToolsTests
                 return new AgentRunResult { Text = "done" };
             });
 
-        await InvokeAsync(DelegationTools.Create(orchestrator, new DelegatedAgent { AgentName = "research" }), "look it up");
+        await InvokeAsync(DelegationTools.Create(new IronbeesAgentRunner(orchestrator, new DelegatedAgent { AgentName = "research" })), "look it up");
 
         Assert.Equal("research", during);
         Assert.Null(DelegationScope.AgentName);
@@ -122,7 +123,7 @@ public class DelegationToolsTests
             .Returns(new AgentRunResult { Text = "ok", Usage = new UsageDetails { InputTokenCount = 30, OutputTokenCount = 20 } });
         var tracker = new UsageTracker();
         var limiter = new UsageLimiter(new UsageLimitsConfig { MaxSessionTokens = 40, StopOnLimit = true });
-        var tool = DelegationTools.Create(orchestrator, new DelegatedAgent { AgentName = "research" },
+        var tool = DelegationTools.Create(new IronbeesAgentRunner(orchestrator, new DelegatedAgent { AgentName = "research" }),
             new DelegationOptions { UsageTracker = tracker, UsageLimiter = limiter });
 
         await InvokeAsync(tool, "first");
@@ -141,7 +142,7 @@ public class DelegationToolsTests
         var orchestrator = Orchestrator();
         orchestrator.ProcessStructuredAsync(Arg.Any<string>(), Arg.Any<ProcessOptions>(), Arg.Any<CancellationToken>())
             .Returns(new AgentRunResult { Text = "halfway", TurnsUsed = 3, TurnLimitReached = true });
-        var tool = DelegationTools.Create(orchestrator, new DelegatedAgent { AgentName = "research" });
+        var tool = DelegationTools.Create(new IronbeesAgentRunner(orchestrator, new DelegatedAgent { AgentName = "research" }));
 
         var output = await InvokeAsync(tool, "go");
 
@@ -156,7 +157,7 @@ public class DelegationToolsTests
         var orchestrator = Orchestrator();
         orchestrator.ProcessStructuredAsync(Arg.Any<string>(), Arg.Any<ProcessOptions>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("provider unavailable"));
-        var tool = DelegationTools.Create(orchestrator, new DelegatedAgent { AgentName = "research" });
+        var tool = DelegationTools.Create(new IronbeesAgentRunner(orchestrator, new DelegatedAgent { AgentName = "research" }));
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => InvokeAsync(tool, "go"));
 
@@ -173,7 +174,7 @@ public class DelegationToolsTests
         var orchestrator = Orchestrator();
         orchestrator.ProcessStructuredAsync(Arg.Any<string>(), Arg.Any<ProcessOptions>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("Model not found"));
-        var tool = DelegationTools.Create(orchestrator, new DelegatedAgent { AgentName = "research" });
+        var tool = DelegationTools.Create(new IronbeesAgentRunner(orchestrator, new DelegatedAgent { AgentName = "research" }));
         var mock = new MockChatClient()
             .EnqueueToolCallResponse("research", """{"task":"look it up"}""")
             .EnqueueToolCallResponse("research", """{"task":"please look it up"}""")
@@ -201,7 +202,7 @@ public class DelegationToolsTests
         orchestrator.ProcessStructuredAsync(Arg.Any<string>(), Arg.Any<ProcessOptions>(), Arg.Any<CancellationToken>())
             .Returns(ci => Task.Delay(Timeout.Infinite, ci.Arg<CancellationToken>()).ContinueWith<AgentRunResult>(
                 t => throw new OperationCanceledException(ci.Arg<CancellationToken>()), TaskScheduler.Default));
-        var tool = DelegationTools.Create(orchestrator, new DelegatedAgent { AgentName = "research" });
+        var tool = DelegationTools.Create(new IronbeesAgentRunner(orchestrator, new DelegatedAgent { AgentName = "research" }));
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
         var pending = tool.InvokeAsync(new AIFunctionArguments { ["task"] = "go" }, cts.Token).AsTask();
@@ -229,8 +230,9 @@ public class DelegationToolsTests
                 Interlocked.Decrement(ref running);
                 return result;
             });
-        var tools = DelegationTools.Create(orchestrator,
-            [new DelegatedAgent { AgentName = "a" }, new DelegatedAgent { AgentName = "b" }],
+        var tools = DelegationTools.Create(
+            [new IronbeesAgentRunner(orchestrator, new DelegatedAgent { AgentName = "a" }),
+                new IronbeesAgentRunner(orchestrator, new DelegatedAgent { AgentName = "b" })],
             new DelegationOptions { MaxConcurrent = 1 });
 
         var first = InvokeAsync(tools[0], "one");
@@ -267,7 +269,7 @@ public class DelegationToolsTests
         var orchestrator = new AgentOrchestrator(
             Substitute.For<IAgentLoader>(), registry, adapter, Substitute.For<IAgentSelector>());
 
-        var tool = DelegationTools.Create(orchestrator, new DelegatedAgent { AgentName = "research" },
+        var tool = DelegationTools.Create(new IronbeesAgentRunner(orchestrator, new DelegatedAgent { AgentName = "research" }),
             new DelegationOptions { MaxDepth = 1 });
         pool = [tool];
 

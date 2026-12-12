@@ -4,6 +4,24 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
+## [Unreleased]
+
+### Changed
+- **Delegation no longer needs Ironbees: a model can hand a sub-task to a fresh agent loop.** `DelegationTools` and
+  `DelegationOptions` move to `IronHive.Agent` (namespace unchanged, `IronHive.Agent.Delegation`) and take a delegate,
+  `IDelegateRunner`. `AgentLoopRunner` runs each call in a new `IAgentLoop` built by a callback (its own conversation,
+  tools and model; disposed after the call; `MaxToolTurns` travels as the turn's tool-round cap; `ReportUsage = false`
+  for a loop that already records into the parent's limiter or tracker, so its usage is not counted twice). The depth, concurrency,
+  usage-limit, approval-scope and partial-answer behaviour is the same for every delegate.
+  **Breaking**: `DelegationTools.Create(IAgentOrchestrator, …)` is removed from `IronHive.Agent.Ironbees`. Migration:
+  `DelegationTools.Create(orchestrator, agent, options)` → `DelegationTools.Create(new IronbeesAgentRunner(orchestrator, agent), options)`
+  (for a list, wrap each `DelegatedAgent`). An agent that is not loaded or has no description now fails when the
+  `IronbeesAgentRunner` is created, with the same message.
+
+### Added
+- **`IDelegateRunner`, `DelegateRunResult` and `AgentLoopRunner`** (in `IronHive.Agent`) and **`IronbeesAgentRunner`**
+  (in `IronHive.Agent.Ironbees`): the delegates `DelegationTools` turns into tools. A host can write its own runner.
+
 ## [0.93.0] - 2026-12-11
 
 ### Added

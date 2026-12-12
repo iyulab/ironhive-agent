@@ -3,7 +3,8 @@ using Ironbees.Core;
 namespace IronHive.Agent.Delegation;
 
 /// <summary>
-/// One Ironbees named agent exposed to a model as a tool it can delegate a sub-task to.
+/// One Ironbees named agent a model can delegate a sub-task to: wrap it in <see cref="IronbeesAgentRunner"/> and pass that to
+/// <see cref="DelegationTools"/>.
 /// </summary>
 /// <remarks>
 /// The agent's tools, system prompt and default model come from its definition (<c>agents/{name}/agent.yaml</c>);
