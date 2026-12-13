@@ -290,6 +290,14 @@ public record McpToolResult
     public object? StructuredContent { get; init; }
 
     /// <summary>
+    /// Whether the server answered the call. An error result with <see cref="McpCallDelivery.Answered"/> is the server's own
+    /// verdict (the call failed); with <see cref="McpCallDelivery.NoAnswer"/> the request may have reached the server and nothing
+    /// says what it did; with <see cref="McpCallDelivery.NotSent"/> the server never saw it. A result built outside
+    /// <see cref="IMcpPluginManager"/> says <see cref="McpCallDelivery.Unspecified"/>.
+    /// </summary>
+    public McpCallDelivery Delivery { get; init; }
+
+    /// <summary>
     /// Set when the call did not finish because the server asked a person something and the handler released the call instead
     /// of waiting for the answer (<see cref="IMcpElicitationHandler.DeferAfter"/>): the call is <em>awaiting</em>, not failed.
     /// Everything needed to send it again once the person has answered is in the entry. <see cref="IsError"/> is <c>false</c> and
@@ -305,7 +313,8 @@ public record McpToolResult
     {
         Content = $"The call to '{awaiting.ToolName}' is waiting for the person's answer and has not run yet (awaiting_input).",
         IsError = false,
-        AwaitingInput = awaiting
+        AwaitingInput = awaiting,
+        Delivery = McpCallDelivery.Answered
     };
 
     /// <summary>
@@ -315,7 +324,8 @@ public record McpToolResult
     {
         Content = content,
         IsError = false,
-        StructuredContent = structuredContent
+        StructuredContent = structuredContent,
+        Delivery = McpCallDelivery.Answered
     };
 
     /// <summary>
@@ -326,6 +336,35 @@ public record McpToolResult
         Content = errorMessage,
         IsError = true
     };
+
+    /// <summary>
+    /// Creates an error result that says whether the server answered.
+    /// </summary>
+    public static McpToolResult Error(string errorMessage, McpCallDelivery delivery) => new()
+    {
+        Content = errorMessage,
+        IsError = true,
+        Delivery = delivery
+    };
+}
+
+/// <summary>
+/// Whether the server answered an MCP tool call (<see cref="McpToolResult.Delivery"/>). The values are fixed: a stored or
+/// serialized result keeps its meaning across versions.
+/// </summary>
+public enum McpCallDelivery
+{
+    /// <summary>Not stated: the result was built outside <see cref="IMcpPluginManager"/>.</summary>
+    Unspecified = 0,
+
+    /// <summary>The request was never sent: the plugin was not connected, or the guard blocked the request.</summary>
+    NotSent = 1,
+
+    /// <summary>The server answered: a result (an error result is the server's verdict), a protocol error, or a question for a person.</summary>
+    Answered = 2,
+
+    /// <summary>No answer came (a lost connection, a time limit): the server may have run the call, and nothing says what it did.</summary>
+    NoAnswer = 3,
 }
 
 /// <summary>

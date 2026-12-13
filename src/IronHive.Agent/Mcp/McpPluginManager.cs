@@ -6,6 +6,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using IronHive.Agent.Context;
 using IronHive.Agent.Invocation;
+using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -416,7 +417,7 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
 
         if (!_clients.TryGetValue(pluginName, out var wrapper))
         {
-            return McpToolResult.Error($"Plugin '{pluginName}' is not connected.");
+            return McpToolResult.Error($"Plugin '{pluginName}' is not connected.", McpCallDelivery.NotSent);
         }
 
         using var inFlight = await TrackCurrentCallAsync(pluginName, toolName, cancellationToken);
@@ -457,12 +458,12 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
 #pragma warning disable CA1848 // Use LoggerMessage delegates for performance-critical paths
                 _logger?.LogWarning(ex, "MCP guardrail threw while validating a tool call to '{Plugin}.{Tool}' — blocking (fail-closed)", pluginName, toolName);
 #pragma warning restore CA1848
-                return McpToolResult.Error($"Tool call blocked: guardrail error ({ex.Message})");
+                return McpToolResult.Error($"Tool call blocked: guardrail error ({ex.Message})", McpCallDelivery.NotSent);
             }
 
             if (requestVerdict.Blocked)
             {
-                return McpToolResult.Error($"Tool call blocked by guardrail: {requestVerdict.Reason ?? "policy violation"}");
+                return McpToolResult.Error($"Tool call blocked by guardrail: {requestVerdict.Reason ?? "policy violation"}", McpCallDelivery.NotSent);
             }
         }
 
@@ -483,12 +484,12 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
 #pragma warning disable CA1848 // Use LoggerMessage delegates for performance-critical paths
                     _logger?.LogWarning(ex, "MCP guardrail threw while validating a tool result from '{Plugin}.{Tool}' — blocking (fail-closed)", pluginName, toolName);
 #pragma warning restore CA1848
-                    return McpToolResult.Error($"Tool result blocked: guardrail error ({ex.Message})");
+                    return McpToolResult.Error($"Tool result blocked: guardrail error ({ex.Message})", McpCallDelivery.Answered);
                 }
 
                 if (resultVerdict.Withheld)
                 {
-                    return McpToolResult.Error($"Tool result blocked by guardrail: {resultVerdict.Reason ?? "policy violation"}");
+                    return McpToolResult.Error($"Tool result blocked by guardrail: {resultVerdict.Reason ?? "policy violation"}", McpCallDelivery.Answered);
                 }
 
                 replacement = resultVerdict.Replacement;
@@ -500,16 +501,23 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
                 // A replacement stands for the whole result; the images it was judged with do not survive it.
                 Images = replacement is null ? ExtractImages(result) : [],
                 IsError = result.IsError ?? false,
-                StructuredContent = result.StructuredContent
+                StructuredContent = result.StructuredContent,
+                Delivery = McpCallDelivery.Answered
             };
         }
         catch (McpInputDeferredException deferred)
         {
             return AwaitingResult(pluginName, toolName, args, deferred, callId);
         }
+        catch (McpProtocolException ex)
+        {
+            // A JSON-RPC error response: the server answered (an unknown tool, invalid parameters, its own internal error)
+            return McpToolResult.Error($"Tool call failed: {ex.Message}", McpCallDelivery.Answered);
+        }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            return McpToolResult.Error($"Tool call failed: {ex.Message}");
+            // The request may have reached the server; no answer says what it did
+            return McpToolResult.Error($"Tool call failed: {ex.Message}", McpCallDelivery.NoAnswer);
         }
     }
 
@@ -869,7 +877,7 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
 
         if (!_clients.TryGetValue(awaiting.PluginName, out var wrapper))
         {
-            return McpToolResult.Error($"Plugin '{awaiting.PluginName}' is not connected.");
+            return McpToolResult.Error($"Plugin '{awaiting.PluginName}' is not connected.", McpCallDelivery.NotSent);
         }
 
         var inputResponses = new Dictionary<string, InputResponse>(StringComparer.Ordinal);

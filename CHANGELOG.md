@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
+## [Unreleased]
+
+### Added
+- **An MCP result says whether the server answered.** `McpToolResult.Delivery` (`McpCallDelivery`): `Answered` — the server
+  returned a result, a protocol error or a question for a person (an error result is its verdict); `NoAnswer` — the request
+  may have reached the server but no answer came (a lost connection, a time limit), so nothing says what it did; `NotSent` —
+  the plugin was not connected or the guard blocked the request. `McpToolResult.Error(message, delivery)` sets it; a result
+  built without it says `Unspecified`.
+
 ## [0.94.0] - 2026-12-13
 
 ### Changed
