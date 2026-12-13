@@ -311,7 +311,9 @@ public sealed class McpDeferredElicitationTests : IAsyncDisposable
     [Fact]
     public async Task ACallerWhoCancels_IsNotTakenForADeadline()
     {
-        var person = new SlowPerson(TimeSpan.FromMilliseconds(100));
+        // The deadline is far away so it cannot end the wait first: with a short one, a slow runner
+        // let it pass between the question and the cancel, and the call was released instead.
+        var person = new SlowPerson(TimeSpan.FromSeconds(30));
         await using var manager = await Connect(new McpPluginManager(person));
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         var call = manager.CallToolAsync("bank", "send_payment", new Dictionary<string, object?> { ["note"] = "rent" }, cancel.Token);
