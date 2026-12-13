@@ -18,8 +18,8 @@ public class HostToolResultStageTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static readonly System.Text.Json.JsonElement TabSchema = System.Text.Json.JsonDocument.Parse(
-        """{"type":"object","properties":{"tab":{"type":"string"}},"required":["tab"]}""").RootElement.Clone();
+    private static readonly System.Text.Json.JsonElement TabSchema = System.Text.Json.JsonElement.Parse(
+        """{"type":"object","properties":{"tab":{"type":"string"}},"required":["tab"]}""").Clone();
 
     private static AgentOptions Options() => new()
     {

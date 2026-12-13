@@ -104,7 +104,7 @@ public class AskUserToolTests
 
         var neither = await AskAsync(new Person("accept", new Dictionary<string, JsonElement>()),
             """{"question":"What arrives?","options":[{"id":"inv","label":"Invoices"}],"allowOther":true}""");
-        JsonDocument.Parse(neither).RootElement.GetProperty("answer").GetString().Should().Be("cancelled", "an accept that says nothing is no answer");
+        JsonElement.Parse(neither).GetProperty("answer").GetString().Should().Be("cancelled", "an accept that says nothing is no answer");
     }
 
     [Fact]
@@ -116,7 +116,7 @@ public class AskUserToolTests
         var text = await AskAsync(person,
             """{"question":"What arrives?","options":[{"id":"inv","label":"Invoices"}],"allowOther":true}""");
 
-        JsonDocument.Parse(text).RootElement.GetProperty("answer").GetString().Should().Be("cancelled");
+        JsonElement.Parse(text).GetProperty("answer").GetString().Should().Be("cancelled");
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public class AskUserToolTests
         var text = await AskAsync(person, """{"question":"Which?","options":[{"id":"inv","label":"Invoices"},{"id":"rec","label":"Receipts"}],"multiple":true}""");
 
         person.Asked.Single().Request.RequestedSchema!.Properties["choice"].Should().BeOfType<ElicitRequestParams.TitledMultiSelectEnumSchema>();
-        JsonDocument.Parse(text).RootElement.GetProperty("choice").EnumerateArray().Select(e => e.GetString()).Should().Equal("inv", "rec");
+        JsonElement.Parse(text).GetProperty("choice").EnumerateArray().Select(e => e.GetString()).Should().Equal("inv", "rec");
     }
 
     [Theory]
@@ -149,7 +149,7 @@ public class AskUserToolTests
     {
         var text = await AskAsync(new Person(action, content: null), TwoChoices);
 
-        JsonDocument.Parse(text).RootElement.GetProperty("answer").GetString().Should().Be(expected);
+        JsonElement.Parse(text).GetProperty("answer").GetString().Should().Be(expected);
     }
 
     [Fact]
@@ -157,7 +157,7 @@ public class AskUserToolTests
     {
         var text = await AskAsync(new Person("accept", Answer(("choice", "nope"))), TwoChoices);
 
-        JsonDocument.Parse(text).RootElement.GetProperty("answer").GetString().Should().Be("cancelled");
+        JsonElement.Parse(text).GetProperty("answer").GetString().Should().Be("cancelled");
         text.Should().NotContain("nope");
     }
 

@@ -13,9 +13,8 @@ namespace IronHive.Agent.Tests.Agent.Mode;
 /// </summary>
 public class DeclarationOnlyToolTests
 {
-    private static readonly JsonElement TabSchema = JsonDocument.Parse(
-        """{"type":"object","properties":{"tab":{"type":"string","description":"The id of the open browser tab whose text to read, as listed by list_tabs."}},"required":["tab"]}""")
-        .RootElement.Clone();
+    private static readonly JsonElement TabSchema = JsonElement.Parse(
+        """{"type":"object","properties":{"tab":{"type":"string","description":"The id of the open browser tab whose text to read, as listed by list_tabs."}},"required":["tab"]}""").Clone();
 
     private static AIFunctionDeclaration ReadPage(string description = "Reads one open browser tab's page text.")
         => AIFunctionFactory.CreateDeclaration("read_page", description, TabSchema);

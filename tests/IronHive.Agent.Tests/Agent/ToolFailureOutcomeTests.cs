@@ -20,7 +20,7 @@ public class ToolFailureOutcomeTests
     private const string RefusedByServer = """{"content":[{"type":"text","text":"the approver refused this call"}],"isError":true}""";
     private const string Fine = """{"content":[{"type":"text","text":"done"}],"isError":false}""";
 
-    private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    private static JsonElement Json(string json) => JsonElement.Parse(json).Clone();
 
     [Fact]
     public async Task RunAsync_ReportsAnMcpErrorResultAsAFailure()

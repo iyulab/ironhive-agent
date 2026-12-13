@@ -13,8 +13,8 @@ namespace IronHive.Agent.Tests.Agent;
 /// </summary>
 public class HostToolRoundTripTests
 {
-    private static readonly JsonElement TabSchema = JsonDocument.Parse(
-        """{"type":"object","properties":{"tab":{"type":"string"}},"required":["tab"]}""").RootElement.Clone();
+    private static readonly JsonElement TabSchema = JsonElement.Parse(
+        """{"type":"object","properties":{"tab":{"type":"string"}},"required":["tab"]}""").Clone();
 
     private static AgentOptions Options() => new()
     {

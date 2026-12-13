@@ -245,11 +245,11 @@ public sealed class TurnLimitTests
 
         TurnLimits.MaxIterationsOf(With(3)).Should().Be(3);
         TurnLimits.MaxIterationsOf(With(3L)).Should().Be(3);
-        TurnLimits.MaxIterationsOf(With(JsonDocument.Parse("3").RootElement)).Should().Be(3);
+        TurnLimits.MaxIterationsOf(With(JsonElement.Parse("3"))).Should().Be(3);
         TurnLimits.MaxIterationsOf(With(0)).Should().BeNull();
         TurnLimits.MaxIterationsOf(With(-2)).Should().BeNull();
         TurnLimits.MaxIterationsOf(With("3")).Should().BeNull();
-        TurnLimits.MaxIterationsOf(With(JsonDocument.Parse("2.5").RootElement)).Should().BeNull();
+        TurnLimits.MaxIterationsOf(With(JsonElement.Parse("2.5"))).Should().BeNull();
         TurnLimits.MaxIterationsOf(null).Should().BeNull();
         TurnLimits.MaxIterationsOf(new ChatOptions()).Should().BeNull();
     }
