@@ -348,8 +348,9 @@ public sealed class McpElicitationTests : IAsyncDisposable
     {
         var absent = new Absent();
         await using var manager = await Connect(new McpPluginManager(absent));
-        var reported = new List<(string Plugin, string Id)>();
-        manager.ElicitationCompleted += (_, e) => reported.Add((e.PluginName, e.ElicitationId));
+        // The event is raised after the wait is ended, so the call can finish first: wait for the report, not for the call.
+        var reported = new TaskCompletionSource<(string Plugin, string Id)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.ElicitationCompleted += (_, e) => reported.TrySetResult((e.PluginName, e.ElicitationId));
 
         var call = manager.CallToolAsync("approvals", "send_payment", new Dictionary<string, object?>(), Ct);
         await absent.Asked.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
@@ -359,7 +360,7 @@ public sealed class McpElicitationTests : IAsyncDisposable
             cancellationToken: Ct);
         await call.WaitAsync(TimeSpan.FromSeconds(30), Ct);
 
-        reported.Should().Equal([("approvals", "apr_1")], "the wait inside the turn ended and the host is told the same fact");
+        (await reported.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct)).Should().Be(("approvals", "apr_1"), "the wait inside the turn ended and the host is told the same fact");
     }
 
     [Fact]
