@@ -22,6 +22,9 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 - **`IDelegateRunner`, `DelegateRunResult` and `AgentLoopRunner`** (in `IronHive.Agent`) and **`IronbeesAgentRunner`**
   (in `IronHive.Agent.Ironbees`): the delegates `DelegationTools` turns into tools. A host can write its own runner.
 
+### Dependencies
+- Re-pinned `IronHive.Abstractions` and `IronHive.Extensions.AI` 0.84.1 -> 0.85.0.
+
 ## [0.93.0] - 2026-12-11
 
 ### Added
