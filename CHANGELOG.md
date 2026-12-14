@@ -13,6 +13,9 @@ breaking changes, and each one is marked **Breaking** with a migration note.
   the plugin was not connected or the guard blocked the request. `McpToolResult.Error(message, delivery)` sets it; a result
   built without it says `Unspecified`.
 
+### Changed
+- **Breaking (observed result): a call whose argument does not convert to its parameter's type is refused before anything runs.** `InvalidArgumentsMiddleware` now tries each argument with the tool's own serializer options against the parameter types of `AIFunction.UnderlyingMethod` (`"ten"` for an `int`, `1.5` for an `int`, a number for a `string`). Such a call used to pass the permission gate and fail inside the marshaller with a `JsonException`. It is now a `ToolCallRefusal` (`InvalidArguments`) that names the parameter and its type, and the permission gate never sees it. A value the tool itself accepts still runs (`"10"` for an `int` under the default options, `null` for a value type). A tool with no underlying method is not type-checked. `ToolInvocationOptions.RefuseInvalidArguments = false` turns the check off together with the existing ones.
+
 ## [0.94.0] - 2026-12-13
 
 ### Changed

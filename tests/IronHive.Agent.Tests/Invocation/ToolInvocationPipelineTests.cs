@@ -184,6 +184,65 @@ public class ToolInvocationPipelineTests
         response.ToolCalls[0].Success.Should().BeFalse();
     }
 
+    // A value that does not convert to the parameter's type («ten» for an int) used to reach the tool, fail in the
+    // marshaller and come back from the host as a plain string - a call that never ran, reported as completed.
+    [Fact]
+    public async Task A_call_whose_argument_does_not_convert_to_the_parameter_type_is_refused_and_the_tool_does_not_run()
+    {
+        var calls = 0;
+        var tool = AIFunctionFactory.Create((int count, string label) => { calls++; return $"{label}:{count}"; }, "Repeat");
+        var log = new List<string>();
+        var (loop, mock) = BuildWith(
+            new ToolInvocationPipeline([new InvalidArgumentsMiddleware(), new Recording("gate", log, _ => "gate answered")]),
+            tool,
+            m => m.EnqueueToolCallResponse("Repeat", """{"count":"ten","label":"x"}""").EnqueueResponse("retrying"));
+
+        var response = await loop.RunAsync("repeat", Ct);
+
+        calls.Should().Be(0);
+        log.Should().BeEmpty("the gate never sees a call that cannot run");
+        var refusal = ResultsTheModelRead(mock).Single().Result.Should().BeOfType<ToolCallRefusal>().Subject;
+        refusal.Kind.Should().Be(ToolCallRefusalKind.InvalidArguments);
+        refusal.Message.Should().Contain("'count'").And.NotContain("'label'");
+        response.ToolCalls[0].Success.Should().BeFalse();
+    }
+
+    // The check is the tool's own conversion, not a copy of JSON Schema types: what the tool would accept still runs.
+    [Theory]
+    [InlineData("""{"count":"10","label":"x"}""", "x:10")]
+    [InlineData("""{"count":10,"label":"x"}""", "x:10")]
+    [InlineData("""{"count":null,"label":"x"}""", "x:0")]
+    public async Task A_value_the_tool_itself_would_convert_is_not_refused(string arguments, string expected)
+    {
+        var tool = AIFunctionFactory.Create((int count, string label) => $"{label}:{count}", "Repeat");
+        var (loop, mock) = BuildWith(
+            new ToolInvocationPipeline([new InvalidArgumentsMiddleware()]),
+            tool,
+            m => m.EnqueueToolCallResponse("Repeat", arguments).EnqueueResponse("done"));
+
+        await loop.RunAsync("repeat", Ct);
+
+        ResultsTheModelRead(mock).Single().Result?.ToString().Should().Be(expected);
+    }
+
+    // A JsonException the tool's own body throws after its arguments bound is the tool failing, not a call that never ran.
+    [Fact]
+    public async Task A_json_error_thrown_by_the_tool_body_is_not_read_as_invalid_arguments()
+    {
+        var calls = 0;
+        var tool = AIFunctionFactory.Create((string payload) => { calls++; return System.Text.Json.JsonElement.Parse(payload).ToString(); }, "Parse");
+        var (loop, mock) = BuildWith(
+            ToolInvocationPipeline.CreateDefault(),
+            tool,
+            m => m.EnqueueToolCallResponse("Parse", """{"payload":"{not json"}""").EnqueueResponse("done"));
+
+        var response = await loop.RunAsync("parse", Ct);
+
+        calls.Should().Be(1);
+        ResultsTheModelRead(mock).Single().Result.Should().NotBeOfType<ToolCallRefusal>();
+        response.ToolCalls[0].Success.Should().BeFalse();
+    }
+
     [Fact]
     public async Task A_call_missing_one_required_argument_is_refused_naming_only_that_one()
     {
