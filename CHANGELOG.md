@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
+## [Unreleased]
+
+### Added
+- **`ToolInvocationPipeline.Options` is public.** A host that runs a call outside the loop passes it to
+  `ToolCallResultFactory.Extract`, so a result that `ToolInvocationOptions.FailureOf` counts as a failure is judged the same way
+  there as in a live turn.
+
 ## [0.95.0] - 2026-12-15
 
 ### Added
