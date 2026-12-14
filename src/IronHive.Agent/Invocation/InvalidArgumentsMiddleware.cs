@@ -66,7 +66,7 @@ public sealed partial class InvalidArgumentsMiddleware : IToolInvocationMiddlewa
                 $"{context.Function.Name} needs {names}, which the call did not include. Re-issue the call with every required argument."));
         }
 
-        var unconvertible = Unconvertible(context.Function, context.Arguments);
+        var unconvertible = ToolArgumentConversion.FindUnconvertible(context.Function, context.Arguments);
         if (unconvertible.Count > 0)
         {
             LogUnconvertible(_logger, context.Function.Name, unconvertible.Count);
@@ -78,68 +78,6 @@ public sealed partial class InvalidArgumentsMiddleware : IToolInvocationMiddlewa
 
         return next(context, cancellationToken);
     }
-
-    // The arguments whose value the tool's own serializer options cannot convert to the parameter's type - the conversion
-    // the tool would attempt when it binds them. Parameters the caller does not supply from the arguments (cancellation
-    // token, service provider, the arguments object itself) and values already of the parameter's type are skipped.
-    private static List<(string Name, string Type)> Unconvertible(AIFunction function, AIFunctionArguments arguments)
-    {
-        var result = new List<(string, string)>();
-        if (function.UnderlyingMethod is not { } method)
-        {
-            return result;
-        }
-
-        var options = function.JsonSerializerOptions;
-        foreach (var parameter in method.GetParameters())
-        {
-            var type = parameter.ParameterType;
-            if (parameter.Name is not { } name
-                || type == typeof(CancellationToken)
-                || type == typeof(IServiceProvider)
-                || type == typeof(AIFunctionArguments)
-                || !arguments.TryGetValue(name, out var value)
-                || value is null
-                || type.IsInstanceOfType(value))
-            {
-                continue;
-            }
-
-            if (!Converts(value, type, options))
-            {
-                result.Add((name, TypeLabel(type)));
-            }
-        }
-
-        return result;
-    }
-
-    private static bool Converts(object value, Type type, JsonSerializerOptions options)
-    {
-        try
-        {
-            var typeInfo = options.GetTypeInfo(type);
-            var element = value is JsonElement json ? json : JsonSerializer.SerializeToElement(value, options.GetTypeInfo(value.GetType()));
-            _ = element.Deserialize(typeInfo);
-            return true;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-        catch (NotSupportedException)
-        {
-            // The options cannot describe this type: leave the judgement to the tool's own binding.
-            return true;
-        }
-        catch (InvalidOperationException)
-        {
-            return true;
-        }
-    }
-
-    private static string TypeLabel(Type type) =>
-        Nullable.GetUnderlyingType(type) is { } inner ? $"{inner.Name}?" : type.Name;
 
     // The schema's «required» names that the call's arguments leave out. The arguments dictionary's own comparer decides a
     // match, which is how the tool's parameters are bound when it runs.

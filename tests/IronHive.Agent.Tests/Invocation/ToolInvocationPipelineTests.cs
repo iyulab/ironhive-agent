@@ -225,6 +225,18 @@ public class ToolInvocationPipelineTests
         ResultsTheModelRead(mock).Single().Result?.ToString().Should().Be(expected);
     }
 
+    [Fact]
+    public void FindUnconvertible_names_only_the_arguments_that_do_not_bind()
+    {
+        var tool = AIFunctionFactory.Create((int count, bool flag, string label, CancellationToken ct) => "", "Mixed");
+        var arguments = new AIFunctionArguments(System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, object?>>(
+            """{"count":"ten","flag":"yes","label":"x"}""")!);
+
+        var mismatches = ToolArgumentConversion.FindUnconvertible(tool, arguments);
+
+        mismatches.Should().Equal(new ToolArgumentMismatch("count", "integer"), new ToolArgumentMismatch("flag", "boolean"));
+    }
+
     // A JsonException the tool's own body throws after its arguments bound is the tool failing, not a call that never ran.
     [Fact]
     public async Task A_json_error_thrown_by_the_tool_body_is_not_read_as_invalid_arguments()
