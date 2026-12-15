@@ -19,6 +19,9 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 ### Added
 - **`ToolArgumentConversion.FindUnconvertible(tool, arguments)` tells, without running the tool, which arguments do not bind to their parameters.** It returns a `ToolArgumentMismatch` (name, type) for each. A host that catches a `JsonException` from a tool can use it to tell a call that never ran from an error the tool body threw.
 
+### Dependencies
+- Re-pinned sibling package(s) `FluxCurator.Core` 0.21.0 -> 0.22.0, `FluxGuard.Remote` 0.29.0 -> 0.30.0, `IronProw.Core` 0.25.0 -> 0.25.1, `TokenMeter` 0.18.0 -> 0.19.0, `WebFlux` 0.31.0 -> 0.32.0.
+
 ## [0.94.0] - 2026-12-13
 
 ### Changed
