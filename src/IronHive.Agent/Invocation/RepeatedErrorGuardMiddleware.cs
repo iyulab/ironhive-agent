@@ -8,7 +8,8 @@ namespace IronHive.Agent.Invocation;
 /// <summary>
 /// Ends the request when a tool keeps failing the same way. A failure is a call that throws, a call stopped at its time
 /// limit (<see cref="ToolCallRefusalKind.TimedOut"/>), a call to a tool the request did not offer
-/// (<see cref="ToolCallRefusalKind.UnknownTool"/>), or a result that reports one — an MCP result with
+/// (<see cref="ToolCallRefusalKind.UnknownTool"/>), a call refused because its arguments cannot run the tool
+/// (<see cref="ToolCallRefusalKind.InvalidArguments"/>), or a result that reports one — an MCP result with
 /// <c>isError: true</c>, or whatever <see cref="ToolInvocationOptions.FailureOf"/> recognises.
 /// When the conversation shows the same tool failing with the same error (exception type and message, or the reported
 /// error text) immediately before it, so that the streak reaches <see cref="ToolInvocationOptions.MaxRepeatedErrors"/>,
@@ -17,6 +18,8 @@ namespace IronHive.Agent.Invocation;
 /// the failure passes through unchanged, so the model sees it and can correct itself.
 /// </summary>
 /// <remarks>
+/// It sees only what the steps inside it return, so it belongs outside <see cref="InvalidArgumentsMiddleware"/>: behind
+/// that step, a model that keeps sending the same unusable arguments would go on until the iteration limit.
 /// The streak is read from the conversation (earlier <see cref="FunctionResultContent"/>s), not kept in the middleware.
 /// A thrown exception is only visible there while the conversation is held in memory — a conversation restored from
 /// storage starts a new streak for it; a failure carried in the result is read from the result itself.
@@ -105,6 +108,7 @@ public sealed partial class RepeatedErrorGuardMiddleware : IToolInvocationMiddle
     private Failure? FailureOf(object? result) =>
         result is ToolCallRefusal { Kind: ToolCallRefusalKind.TimedOut } timedOut ? Failure.TimedOut(timedOut.Reason)
         : result is ToolCallRefusal { Kind: ToolCallRefusalKind.UnknownTool } unknown ? Failure.Unknown(unknown.Reason)
+        : result is ToolCallRefusal { Kind: ToolCallRefusalKind.InvalidArguments } invalid ? Failure.Invalid(invalid.Reason)
         : ToolResultFailure.Of(result, _options) is { } reported ? Failure.Reported(reported)
         : null;
 
@@ -120,6 +124,8 @@ public sealed partial class RepeatedErrorGuardMiddleware : IToolInvocationMiddle
         public static Failure TimedOut(string reason) => new("timeout", reason);
 
         public static Failure Unknown(string reason) => new("unknown-tool", reason);
+
+        public static Failure Invalid(string reason) => new("invalid-arguments", reason);
 
         public string ShortKind => Kind[(Kind.LastIndexOf('.') + 1)..];
 

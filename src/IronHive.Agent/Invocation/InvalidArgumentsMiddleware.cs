@@ -18,7 +18,8 @@ namespace IronHive.Agent.Invocation;
 /// re-issue the call. Turned off by <see cref="ToolInvocationOptions.RefuseInvalidArguments"/>.
 /// </summary>
 /// <remarks>
-/// It belongs first in a pipeline, ahead of the permission gate: a permission rule cannot judge a call that does not say
+/// It belongs ahead of the permission gate, and inside <see cref="RepeatedErrorGuardMiddleware"/>, which ends the request when
+/// the same refusal repeats. The gate: a permission rule cannot judge a call that does not say
 /// what it targets (a write without a path), so such a call would otherwise reach the gate as «ask the operator» and, with
 /// nobody to ask, come back to the model as an approval refusal instead of «path is required».
 /// </remarks>

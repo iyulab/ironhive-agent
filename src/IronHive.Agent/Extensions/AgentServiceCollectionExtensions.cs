@@ -98,10 +98,10 @@ public static class AgentServiceCollectionExtensions
         {
             services.AddSingleton(options.ToolInvocation);
         }
+        services.AddToolInvocationMiddleware<RepeatedErrorGuardMiddleware>();
         services.AddToolInvocationMiddleware<InvalidArgumentsMiddleware>();
         services.AddToolInvocationMiddleware<RepeatedCallGuardMiddleware>();
         services.AddToolInvocationMiddleware<RepeatedResultGuardMiddleware>();
-        services.AddToolInvocationMiddleware<RepeatedErrorGuardMiddleware>();
 
         // IPlanExecutor is not registered by default — consumers should register it
         // at the application layer where IChatClient is available.

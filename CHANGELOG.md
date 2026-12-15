@@ -6,6 +6,13 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 
 ## [Unreleased]
 
+### Changed
+- **Breaking** (by observation): **a model that keeps sending the same unusable arguments ends the request after three refusals**
+  (`TurnStopReason.ToolTerminated` on a `RepeatedError` refusal; `MaxRepeatedErrors`), instead of going on until the
+  iteration limit. `RepeatedErrorGuardMiddleware` now counts `InvalidArguments` refusals, and is the first of the default
+  guards rather than the last. Migration: a pipeline built by hand puts `RepeatedErrorGuardMiddleware` before
+  `InvalidArgumentsMiddleware` to get the same; code that reads the order of `InvocationMiddleware` expects the new one.
+
 ### Added
 - **`ToolInvocationPipeline.Options` is public.** A host that runs a call outside the loop passes it to
   `ToolCallResultFactory.Extract`, so a result that `ToolInvocationOptions.FailureOf` counts as a failure is judged the same way

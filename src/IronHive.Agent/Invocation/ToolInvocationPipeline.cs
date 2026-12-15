@@ -83,18 +83,18 @@ public sealed class ToolInvocationPipeline
     }
 
     /// <summary>
-    /// The loop guards a container registers by default: <see cref="InvalidArgumentsMiddleware"/>,
-    /// <see cref="RepeatedCallGuardMiddleware"/>, <see cref="RepeatedResultGuardMiddleware"/> and
-    /// <see cref="RepeatedErrorGuardMiddleware"/>, in that order.
+    /// The loop guards a container registers by default: <see cref="RepeatedErrorGuardMiddleware"/>,
+    /// <see cref="InvalidArgumentsMiddleware"/>, <see cref="RepeatedCallGuardMiddleware"/> and
+    /// <see cref="RepeatedResultGuardMiddleware"/>, in that order.
     /// </summary>
     /// <param name="options">Their thresholds, and the time limit per call; defaults when null.</param>
     public static ToolInvocationPipeline CreateDefault(ToolInvocationOptions? options = null) =>
         new(
         [
+            new RepeatedErrorGuardMiddleware(options),
             new InvalidArgumentsMiddleware(options),
             new RepeatedCallGuardMiddleware(options),
             new RepeatedResultGuardMiddleware(options),
-            new RepeatedErrorGuardMiddleware(options),
         ],
         resultMiddleware: null,
         options);

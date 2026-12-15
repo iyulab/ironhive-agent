@@ -225,6 +225,51 @@ public class ToolInvocationPipelineTests
         ResultsTheModelRead(mock).Single().Result?.ToString().Should().Be(expected);
     }
 
+    // The refusal comes back before any guard inside it runs, so nothing but the iteration limit stopped a model that kept
+    // sending the same unusable call.
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"count":"ten"}""")]
+    public async Task The_same_unusable_arguments_three_times_in_a_row_end_the_request(string arguments)
+    {
+        var tool = AIFunctionFactory.Create((int count) => count, "Repeat");
+        var (loop, mock) = BuildWith(
+            ToolInvocationPipeline.CreateDefault(),
+            tool,
+            m =>
+            {
+                for (var i = 0; i < 5; i++)
+                {
+                    m.EnqueueToolCallResponse("Repeat", arguments);
+                }
+            });
+
+        var response = await loop.RunAsync("repeat", Ct);
+
+        response.ToolCalls.Select(c => c.RefusalKind).Should().Equal(
+            ToolCallRefusalKind.InvalidArguments, ToolCallRefusalKind.InvalidArguments, ToolCallRefusalKind.RepeatedError);
+        response.ToolCalls[^1].Result.Should().Contain("'count'", "the stop still says what was wrong");
+    }
+
+    [Fact]
+    public async Task Unusable_arguments_that_change_do_not_end_the_request()
+    {
+        var tool = AIFunctionFactory.Create((int count, int times) => count * times, "Repeat");
+        var (loop, mock) = BuildWith(
+            ToolInvocationPipeline.CreateDefault(),
+            tool,
+            m => m.EnqueueToolCallResponse("Repeat", "{}")
+                .EnqueueToolCallResponse("Repeat", """{"count":2}""")
+                .EnqueueToolCallResponse("Repeat", """{"count":2,"times":"x"}""")
+                .EnqueueToolCallResponse("Repeat", """{"count":2,"times":3}""")
+                .EnqueueResponse("six"));
+
+        var response = await loop.RunAsync("repeat", Ct);
+
+        response.Content.Should().Be("six", "each correction is progress");
+        response.ToolCalls[^1].Success.Should().BeTrue();
+    }
+
     [Fact]
     public void FindUnconvertible_names_only_the_arguments_that_do_not_bind()
     {
@@ -663,7 +708,7 @@ public class ToolInvocationPipelineTests
         using var sp = services.BuildServiceProvider();
 
         sp.GetRequiredService<ToolInvocationPipeline>().InvocationMiddleware.Select(m => m.GetType()).Should().Equal(
-            typeof(InvalidArgumentsMiddleware), typeof(RepeatedCallGuardMiddleware), typeof(RepeatedResultGuardMiddleware), typeof(RepeatedErrorGuardMiddleware),
+            typeof(RepeatedErrorGuardMiddleware), typeof(InvalidArgumentsMiddleware), typeof(RepeatedCallGuardMiddleware), typeof(RepeatedResultGuardMiddleware),
             typeof(ApprovalGateMiddleware));
         sp.GetRequiredService<ToolInvocationOptions>().MaxRepeatedCalls.Should().Be(7);
     }
