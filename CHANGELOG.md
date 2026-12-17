@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
-## [Unreleased]
+## [0.96.0] - 2026-12-17
 
 ### Changed
 - **Breaking** (by observation): **a model that keeps sending the same unusable arguments ends the request after three refusals**
