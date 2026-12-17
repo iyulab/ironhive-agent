@@ -1031,22 +1031,33 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
             options.AdditionalHeaders = new Dictionary<string, string>(config.Headers);
         }
 
-        if (config.HeaderSources is not { Count: > 0 } sources)
-        {
-            return new HttpClientTransport(options);
-        }
+        return new HttpClientTransport(options, CreateHttpClient(name, config), loggerFactory: null, ownsHttpClient: true);
+    }
 
-        // No silent precedence: a header is a fixed value or a source, not both.
-        foreach (var header in sources.Keys)
+    /// <summary>
+    /// The client of one HTTP plugin. It has no time limit of its own: <see cref="HttpClient.Timeout"/> (100 s by default)
+    /// cut every tool call whose server answers only when it is done, whatever the host allows a tool call - and the call
+    /// may have run. Connecting is bounded by <see cref="McpPluginConfig.TimeoutMs"/>, a call by the caller's token.
+    /// </summary>
+    internal static HttpClient CreateHttpClient(string name, McpPluginConfig config)
+    {
+        HttpMessageHandler handler = new HttpClientHandler();
+        if (config.HeaderSources is { Count: > 0 } sources)
         {
-            if (config.Headers is not null && config.Headers.Keys.Any(k => string.Equals(k, header, StringComparison.OrdinalIgnoreCase)))
+            // No silent precedence: a header is a fixed value or a source, not both.
+            foreach (var header in sources.Keys)
             {
-                throw new ArgumentException($"Header '{header}' is in both Headers and HeaderSources for plugin '{name}'; use one.");
+                if (config.Headers is not null && config.Headers.Keys.Any(k => string.Equals(k, header, StringComparison.OrdinalIgnoreCase)))
+                {
+                    handler.Dispose();
+                    throw new ArgumentException($"Header '{header}' is in both Headers and HeaderSources for plugin '{name}'; use one.");
+                }
             }
+
+            handler = new McpHeaderSourceHandler(name, sources, handler);
         }
 
-        var client = new HttpClient(new McpHeaderSourceHandler(name, sources, new HttpClientHandler()));
-        return new HttpClientTransport(options, client, loggerFactory: null, ownsHttpClient: true);
+        return new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
     }
 
     private sealed record PendingPlugin(McpPluginConfig Config, string LastError, int Attempts, DateTimeOffset NextAttempt)

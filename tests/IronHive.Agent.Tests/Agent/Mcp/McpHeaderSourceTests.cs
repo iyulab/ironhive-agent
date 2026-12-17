@@ -248,6 +248,27 @@ public sealed class McpHeaderSourceTests : IDisposable
         Assert.NotNull(McpPluginManager.CreateHttpTransport("remote", config));
     }
 
+    // HttpClient's own 100 s default cut a tool call whose server answers only when it is done, whatever the host allowed
+    // the call; the call may have run. Connecting and calling are bounded by the plugin's timeout and the caller's token.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheHttpClientHasNoTimeLimitOfItsOwn(bool withSources)
+    {
+        var config = new McpPluginConfig
+        {
+            Transport = McpTransportType.Http,
+            Url = "https://example.test/mcp",
+            HeaderSources = withSources
+                ? new Dictionary<string, IMcpHeaderValueSource> { ["Authorization"] = McpHeaderSources.FromEnvironment("X") }
+                : null,
+        };
+
+        using var client = McpPluginManager.CreateHttpClient("remote", config);
+
+        Assert.Equal(Timeout.InfiniteTimeSpan, client.Timeout);
+    }
+
     [Fact]
     public void ThePluginFileNamesSourcesInHeaderSources()
     {

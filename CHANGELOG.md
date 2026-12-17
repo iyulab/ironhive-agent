@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
+## [Unreleased]
+
+### Fixed
+- **An MCP tool call over HTTP is no longer cut after 100 seconds.** The plugin's `HttpClient` kept its default time limit, so a
+  call whose server answers only when it is done failed at 100 s whatever the host allowed a tool call - and the server may
+  have done the work. The client now has no limit of its own; connecting is bounded by `McpPluginConfig.TimeoutMs` and a
+  call by the caller's token (the host's tool-call timeout).
+
 ## [0.96.0] - 2026-12-17
 
 ### Changed
