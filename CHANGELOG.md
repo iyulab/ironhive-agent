@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
-## [Unreleased]
+## [0.96.1] - 2026-12-18
 
 ### Fixed
 - **An MCP tool call over HTTP is no longer cut after 100 seconds.** The plugin's `HttpClient` kept its default time limit, so a
