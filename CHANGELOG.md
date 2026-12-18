@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
-## [Unreleased]
+## [0.97.0] - 2026-12-18
 
 ### Added
 - **Breaking** (by observation): **what a connected MCP server says about itself now reaches the model.** The `instructions` a
