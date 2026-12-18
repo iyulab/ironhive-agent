@@ -170,7 +170,7 @@ public class SystemInstructionContributorTests
         using var provider = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
         var manager = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<ContextManager>(provider);
 
-        Assert.Equal(["from-di"], manager.InstructionContributors.Select(c => c.Name));
+        Assert.Equal(["mcp-server-instructions", "from-di"], manager.InstructionContributors.Select(c => c.Name));
     }
 
     private sealed class Fixed(string name, string? text) : ISystemInstructionContributor

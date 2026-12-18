@@ -331,6 +331,13 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
     }
 
     /// <inheritdoc />
+    public IReadOnlyDictionary<string, string> ServerInstructions =>
+        _clients.Values
+            .Where(wrapper => wrapper.Config.ServerInstructions && !string.IsNullOrWhiteSpace(wrapper.Client.ServerInstructions))
+            .OrderBy(wrapper => wrapper.Name, StringComparer.Ordinal)
+            .ToDictionary(wrapper => wrapper.Name, wrapper => wrapper.Client.ServerInstructions!.Trim(), StringComparer.Ordinal);
+
+    /// <inheritdoc />
     public bool IsTrustedReadOnly(string toolName)
     {
         ArgumentNullException.ThrowIfNull(toolName);

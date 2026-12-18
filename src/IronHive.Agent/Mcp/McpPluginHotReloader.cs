@@ -300,6 +300,7 @@ public class McpPluginHotReloader : IAsyncDisposable, IDisposable
                a.WorkingDirectory == b.WorkingDirectory &&
                a.AutoReconnect == b.AutoReconnect &&
                a.TrustReadOnlyHints == b.TrustReadOnlyHints &&
+               a.ServerInstructions == b.ServerInstructions &&
                a.TimeoutMs == b.TimeoutMs &&
                ArgumentsEqual(a.Arguments, b.Arguments) &&
                EnvironmentEqual(a.Environment, b.Environment) &&

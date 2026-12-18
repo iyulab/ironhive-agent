@@ -90,6 +90,9 @@ public static class AgentServiceCollectionExtensions
 
         // Register MCP plugin manager
         services.AddSingleton<IMcpPluginManager, McpPluginManager>();
+        // What each connected server says about itself (its `instructions`) joins the system instructions, per plugin
+        // (McpPluginConfig.ServerInstructions turns one off). Resolves the last IMcpPluginManager registration.
+        services.AddSingleton<ISystemInstructionContributor>(sp => new McpServerInstructions(sp.GetRequiredService<IMcpPluginManager>()));
 
         // The tool invocation pipeline (UseToolInvocationPipeline, the Ironbees adapter) with its default loop guards,
         // registered first so they are the outermost steps. The permission gate is not among them: it is opt-in

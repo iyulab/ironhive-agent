@@ -299,6 +299,13 @@ without `timeoutMs` takes the document's `defaultTimeoutMs`, and `disabled: true
 but adds it to `ExcludePlugins`. Problems are reported per entry; only a document that is not a JSON object throws
 (`JsonException`). `McpPluginHotReloader` passes a reloaded document's issues on `PluginReloadEventArgs.ConfigIssues`.
 
+**What a server says about itself.** The `instructions` a server returns when it is connected (how to use it and its tools)
+join the system instructions, one section per plugin under its name: `McpServerInstructions` is the contributor
+(`ISystemInstructionContributor`), registered by `AddIronHiveAgent` over the container's `IMcpPluginManager`, which offers the text as
+`ServerInstructions`. It is read every turn, so a reconnect or a dropped plugin shows from the next turn on; one server's text is cut at
+`McpServerInstructionsOptions.MaxCharactersPerServer` (default 8,000). On by default - `serverInstructions: false` on an entry
+(`McpPluginConfig.ServerInstructions`) leaves that server's text out.
+
 **A server's `readOnlyHint` and permissions.** The permission policy judges an MCP tool by name (`McpTools` rules, then the default
 action - `ask`, which an unattended run reads as a refusal). A server may declare a tool read-only (`readOnlyHint: true`), but that
 is its own claim, so it counts only for a server the host names: `trustReadOnlyHints: true` on the entry (`McpPluginConfig.TrustReadOnlyHints`,

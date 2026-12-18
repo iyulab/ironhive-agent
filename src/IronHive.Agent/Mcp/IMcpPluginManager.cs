@@ -91,6 +91,16 @@ public interface IMcpPluginManager : IAsyncDisposable
     bool IsTrustedReadOnly(string toolName) => false;
 
     /// <summary>
+    /// The <c>instructions</c> each connected plugin's server returned when it was connected, by plugin name - only plugins whose
+    /// server returned non-blank text and whose <see cref="McpPluginConfig.ServerInstructions"/> is on. A reconnect replaces the
+    /// entry with what the server says then; a disconnected plugin has none. The default is empty, so a manager that does not
+    /// implement it offers nothing.
+    /// </summary>
+    IReadOnlyDictionary<string, string> ServerInstructions => EmptyInstructions;
+
+    private static readonly IReadOnlyDictionary<string, string> EmptyInstructions = new Dictionary<string, string>();
+
+    /// <summary>
     /// Calls a tool on a specific plugin.
     /// </summary>
     /// <param name="pluginName">Plugin name</param>
@@ -233,6 +243,14 @@ public record McpPluginConfig
     /// <c>destructiveHint</c> and the other annotations are not read.
     /// </summary>
     public bool TrustReadOnlyHints { get; init; }
+
+    /// <summary>
+    /// Whether the text the server returns as <c>instructions</c> when it is connected (how to use the server and its tools)
+    /// is offered to the model (<see cref="IMcpPluginManager.ServerInstructions"/>, added to the system instructions by
+    /// <see cref="McpServerInstructions"/>). On by default - the server's tool descriptions reach the model the same way. Turn it
+    /// off for a server whose own words the host does not want in front of the model. In a plugin file: <c>serverInstructions</c>.
+    /// </summary>
+    public bool ServerInstructions { get; init; } = true;
 
     /// <summary>
     /// Connection timeout in milliseconds.

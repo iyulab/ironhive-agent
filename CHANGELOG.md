@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
+## [Unreleased]
+
+### Added
+- **Breaking** (by observation): **what a connected MCP server says about itself now reaches the model.** The `instructions` a
+  server returns on connect were dropped; they now join the system instructions, one section per plugin under its name
+  (`McpServerInstructions`, registered by `AddIronHiveAgent`; `IMcpPluginManager.ServerInstructions`). One server's text is cut at
+  8,000 characters (`McpServerInstructionsOptions.MaxCharactersPerServer`). On by default, so an app on `AddIronHiveAgent` whose
+  MCP servers return instructions sends one more system message and lists one more `ContextManager.InstructionContributors` entry.
+  Migration: `serverInstructions: false` on a plugin entry (`McpPluginConfig.ServerInstructions`) leaves that server out. A
+  plugin manager that does not implement the new member offers nothing.
+
 ## [0.96.1] - 2026-12-18
 
 ### Fixed
