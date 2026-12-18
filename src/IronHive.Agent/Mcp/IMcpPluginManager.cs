@@ -230,6 +230,13 @@ public record McpPluginConfig
     public IReadOnlyDictionary<string, IMcpHeaderValueSource>? HeaderSources { get; init; }
 
     /// <summary>
+    /// How a person signs in to an HTTP server that protects itself (the <c>oauth</c> block). An HTTP entry with no
+    /// block, no <see cref="Headers"/> and no <see cref="HeaderSources"/> signs in the same way when the server asks;
+    /// a manager with no <see cref="McpPluginManager.SignIn"/> refuses an entry that carries the block.
+    /// </summary>
+    public McpOAuthConfig? OAuth { get; init; }
+
+    /// <summary>
     /// Whether the manager connects this plugin again when it could not be connected or was lost
     /// (<see cref="IMcpPluginManager.PendingPlugins"/>, <see cref="IMcpPluginManager.ReconnectPendingAsync"/>). On by default.
     /// </summary>

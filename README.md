@@ -280,6 +280,35 @@ missing credential never becomes an unauthenticated call); values are never logg
 `headers` or in `headerSources`, not both (refused when read; `ArgumentException` in code). Editing either in the plugin file
 reconnects the plugin (the hot reloader compares `headers` and `headerSources` too).
 
+**A person signing in (OAuth).** A server that protects itself per the MCP authorization specification answers 401 with a
+challenge. Give the manager `McpPluginManager.SignIn` (`McpSignInOptions`: the token folder and an `IMcpSignInPrompt` that
+shows the page) and call `SignInAsync(name, config)` when the person asks to sign in: it sends them to the server's sign-in
+page once, waits on a loopback address for the browser to come back (authorization code with PKCE), connects, and keeps the
+tokens in one file per server URL, readable by the user only where the platform lets a file say so. Later connections use and
+renew them without asking. It applies to an HTTP entry with an `oauth` block
+and to one with no block, no `headers` and no `headerSources`; an entry that supplies its own headers is left alone, and an
+`Authorization` header beside `oauth` is refused.
+
+```yaml
+plugins:
+  hub:
+    url: https://hub.example.com/mcp
+    oauth:                 # every key is optional
+      clientId: my-app     # without one the client registers itself
+      callbackPort: 8123   # http://localhost:8123/callback; without one, a port derived from the URL (the same every run)
+      scopes: [mcp]        # asked for only when the server names none
+```
+
+Only `SignInAsync` shows the page. `ConnectAsync`, a retry (`ReconnectAsync`, `ReconnectPendingAsync`), a reload, and a
+connected plugin whose tokens stop working mid-session never do: a server that needs a new sign-in fails there with
+`McpSignInRequiredException` - when there is no sign-in on disk to renew, before anything is registered with the authorization server (`McpSignInOptions.SignInHint` is
+appended - what the reader should run, `{plugin}` in it becoming the plugin's name; a tool call returns it as its error), and connects on a later retry once the tokens are on disk. `SignInAsync` on a manager whose `Prompt` is null
+throws. While the page is open, only the answer to that sign-in (its `state`) ends the wait; `CallbackTimeout` (5 minutes)
+bounds it, a sign-in address without a `state` is not opened, and a callback port that is taken is reported with the port.
+`McpSignInTokens.Exists` / `Remove` are the sign-out; a connection that is already open keeps and renews the tokens it holds,
+so removing them takes effect for connections made afterwards.
+A host nobody watches keeps using `headerSources`.
+
 The snippet an MCP server's documentation gives can be used as it is — an `mcpServers` object (Claude Desktop, Cursor
 and others) or VS Code's `servers` object, in the same file or pasted into a host:
 

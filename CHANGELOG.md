@@ -4,6 +4,27 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
+## [Unreleased]
+
+### Added
+- **A person can sign in to an MCP server that protects itself (OAuth, per the MCP authorization specification).** Give the
+  manager `McpPluginManager.SignIn` (`McpSignInOptions`: token folder, `IMcpSignInPrompt`) and call
+  `McpPluginManager.SignInAsync(name, config)` for an HTTP entry with an `oauth` block (`clientId`, `callbackPort`, `scopes` -
+  all optional; `McpPluginConfig.OAuth`) or with no block and no headers: it opens the server's sign-in page once, receives the
+  answer on `http://localhost:<port>/callback`, and keeps the tokens per server URL in a file only the user reads (where the platform lets a file say so); later connections
+  renew them silently. Only `SignInAsync` asks - `ConnectAsync`, retries, reloads and a connected plugin's own requests fail
+  with `McpSignInRequiredException` instead (with no sign-in on disk to renew, before anything is registered with the authorization server)
+  (`McpSignInOptions.SignInHint` is appended; `{plugin}` in it becomes the plugin's name). `McpSignInTokens.Exists` / `Remove`
+  sign out.
+
+### Changed
+- **Breaking: the `oauth` key of an HTTP plugin entry is read, not ignored.** Three entries that connected before are now
+  refused: one with an `oauth` block on a manager without `McpPluginManager.SignIn` (the plugin fails with an
+  `ArgumentException` that names it), one with an `Authorization` header (`headers` or `headerSources`) beside `oauth`, and one
+  whose `oauth` is not an object (or whose `callbackPort` / `clientId` / `scopes` have the wrong shape). Migration: remove the
+  block from entries that authenticate with their own headers, or give the manager `SignIn`. The other plugins of the file
+  are not affected.
+
 ## [0.97.0] - 2026-12-18
 
 ### Added

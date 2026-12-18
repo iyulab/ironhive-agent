@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using IronHive.Agent.Context;
 using IronHive.Agent.Invocation;
 using ModelContextProtocol;
+using ModelContextProtocol.Authentication;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -67,8 +68,20 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
     public IReadOnlyDictionary<string, McpPluginPending> PendingPlugins =>
         _pending.ToDictionary(entry => entry.Key, entry => entry.Value.State, StringComparer.Ordinal);
 
-    /// <summary>The transport a configuration connects over; a test replaces it with an in-process one.</summary>
-    internal Func<string, McpPluginConfig, IClientTransport> TransportFactory { get; set; } = CreateTransport;
+    /// <summary>
+    /// Lets a person sign in to protected HTTP plugins (OAuth per the MCP authorization specification): where the tokens
+    /// are kept and who shows the sign-in page. Without it an HTTP plugin sends only the headers its entry gives.
+    /// </summary>
+    public McpSignInOptions? SignIn { get; init; }
+
+    /// <summary>Replaces how a plugin's transport is built - the seam an in-process server test uses.</summary>
+    internal Func<string, McpPluginConfig, IClientTransport>? TransportFactory { get; set; }
+
+    /// <summary>How long a server has to answer the opening handshake (the client's own default).</summary>
+    internal TimeSpan HandshakeTimeout { get; set; } = TimeSpan.FromSeconds(60);
+
+    private IClientTransport Transport(string name, McpPluginConfig config, McpSignInGate? gate = null) =>
+        TransportFactory is { } custom ? custom(name, config) : CreateTransport(name, config, SignIn, gate);
 
     /// <inheritdoc />
     public event EventHandler<McpPluginEventArgs>? PluginConnected;
@@ -91,7 +104,36 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
     }
 
     /// <inheritdoc />
-    public async Task ConnectAsync(string name, McpPluginConfig config, CancellationToken cancellationToken = default)
+    public Task ConnectAsync(string name, McpPluginConfig config, CancellationToken cancellationToken = default) =>
+        ConnectAsync(name, config, gate: null, cancellationToken);
+
+    /// <summary>
+    /// Connects a protected HTTP plugin and, when the server asks for it, sends the person to its sign-in page
+    /// (<see cref="McpSignInOptions.Prompt"/>) and waits for them. This is the only call that asks: every other
+    /// connection - <see cref="ConnectAsync(string, McpPluginConfig, CancellationToken)"/>, retries, reloads, and this
+    /// plugin's own requests once it is connected - uses the tokens on disk or fails with
+    /// <see cref="McpSignInRequiredException"/>.
+    /// </summary>
+    public async Task SignInAsync(string name, McpPluginConfig config, CancellationToken cancellationToken = default)
+    {
+        if (SignIn?.Prompt is null)
+        {
+            throw new InvalidOperationException("SignInAsync needs McpPluginManager.SignIn with a Prompt: there is nobody to show the page to.");
+        }
+
+        var gate = new McpSignInGate();
+        gate.Open();
+        try
+        {
+            await ConnectAsync(name, config, gate, cancellationToken);
+        }
+        finally
+        {
+            gate.Close();
+        }
+    }
+
+    private async Task ConnectAsync(string name, McpPluginConfig config, McpSignInGate? gate, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(name, nameof(name));
@@ -104,10 +146,13 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
 
         // A configuration the transport cannot be built from is the caller's mistake, not a server that is not ready:
         // it throws here and is not retried.
-        var transport = TransportFactory(name, config);
+        var transport = Transport(name, config, gate);
         try
         {
-            await ConnectCoreAsync(name, transport, config, cancellationToken);
+            // The handshake of a sign-in holds the person's time at the sign-in page as well as the server's answers.
+            await ConnectCoreAsync(
+                name, transport, config, cancellationToken,
+                gate is null ? HandshakeTimeout : HandshakeTimeout + (SignIn?.CallbackTimeout ?? TimeSpan.Zero));
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -196,7 +241,7 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
         attempt.CancelAfter(TimeSpan.FromMilliseconds(config.TimeoutMs > 0 ? config.TimeoutMs : 30000));
         try
         {
-            await ConnectCoreAsync(name, TransportFactory(name, config), config, attempt.Token);
+            await ConnectCoreAsync(name, Transport(name, config), config, attempt.Token);
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -212,7 +257,8 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
     /// </summary>
     private void NoteConnectionFailed(string name, McpPluginConfig config, Exception error)
     {
-        if (config.AutoReconnect)
+        // An attempt that lost to another one of the same name (a sign-in beside a retry) failed; the plugin did not.
+        if (config.AutoReconnect && !_clients.ContainsKey(name))
         {
             _pending.AddOrUpdate(
                 name,
@@ -221,7 +267,15 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
         }
 
 #pragma warning disable CA1848 // Use LoggerMessage delegates for performance-critical paths
-        _logger?.LogWarning(error, "MCP plugin '{PluginName}' could not be connected (will retry: {WillRetry})", name, config.AutoReconnect);
+        if (error is McpSignInRequiredException)
+        {
+            // Expected, and the message says what to do: no stack trace.
+            _logger?.LogWarning("MCP plugin '{PluginName}' is not connected: {Reason}", name, error.Message);
+        }
+        else
+        {
+            _logger?.LogWarning(error, "MCP plugin '{PluginName}' could not be connected (will retry: {WillRetry})", name, config.AutoReconnect);
+        }
 #pragma warning restore CA1848
         PluginConnectionFailed?.Invoke(this, new McpPluginEventArgs { PluginName = name, ErrorMessage = error.Message });
     }
@@ -230,7 +284,8 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
         TimeSpan.FromSeconds(Math.Min(300, 5 * Math.Pow(2, Math.Min(attempts - 1, 6))));
 
     /// <summary>Connects over a given transport — the seam an in-process server test uses.</summary>
-    internal async Task ConnectCoreAsync(string name, IClientTransport transport, McpPluginConfig config, CancellationToken cancellationToken)
+    internal async Task ConnectCoreAsync(
+        string name, IClientTransport transport, McpPluginConfig config, CancellationToken cancellationToken, TimeSpan? handshakeTimeout = null)
     {
         // The asker of a question the model puts to the person: a server of this name would be told apart from it by nothing.
         if (string.Equals(name, Tools.AskUserTool.AskerName, StringComparison.OrdinalIgnoreCase))
@@ -240,7 +295,13 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
 
         // A handler that releases waiting calls needs the server's state, which the SDK keeps to itself: read it on the way.
         var tap = _elicitation?.DeferAfter is { } after && after > TimeSpan.Zero ? new McpInputRequiredTap(transport) : null;
-        var client = await McpClient.CreateAsync(tap ?? transport, ClientOptions(name, tap), cancellationToken: cancellationToken);
+        var options = ClientOptions(name, tap);
+        if (handshakeTimeout is { } handshake)
+        {
+            (options ??= new McpClientOptions()).InitializationTimeout = handshake;
+        }
+
+        var client = await McpClient.CreateAsync(tap ?? transport, options, cancellationToken: cancellationToken);
 
         var wrapper = new McpClientWrapper(name, client, config) { Tap = tap };
         if (!_clients.TryAdd(name, wrapper))
@@ -969,12 +1030,12 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
         return McpToolResult.Awaiting(awaiting);
     }
 
-    private static IClientTransport CreateTransport(string name, McpPluginConfig config)
+    private static IClientTransport CreateTransport(string name, McpPluginConfig config, McpSignInOptions? signIn, McpSignInGate? gate)
     {
         return config.Transport switch
         {
             McpTransportType.Stdio => CreateStdioTransport(name, config),
-            McpTransportType.Http => CreateHttpTransport(name, config),
+            McpTransportType.Http => CreateHttpTransport(name, config, signIn, gate),
             _ => throw new ArgumentException($"Unknown transport type: {config.Transport}")
         };
     }
@@ -1020,7 +1081,8 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
         return options;
     }
 
-    internal static HttpClientTransport CreateHttpTransport(string name, McpPluginConfig config)
+    internal static HttpClientTransport CreateHttpTransport(
+        string name, McpPluginConfig config, McpSignInOptions? signIn = null, McpSignInGate? gate = null)
     {
         if (string.IsNullOrWhiteSpace(config.Url))
         {
@@ -1030,7 +1092,8 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
         var options = new HttpClientTransportOptions
         {
             Name = name,
-            Endpoint = new Uri(config.Url)
+            Endpoint = new Uri(config.Url),
+            OAuth = CreateOAuthOptions(name, config, signIn, gate)
         };
 
         if (config.Headers != null)
@@ -1040,6 +1103,57 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
 
         return new HttpClientTransport(options, CreateHttpClient(name, config), loggerFactory: null, ownsHttpClient: true);
     }
+
+    /// <summary>
+    /// The sign-in of one HTTP plugin, or null when its entry supplies the credential itself. The flow runs only when
+    /// the server answers 401 with a challenge; a server that asks for nothing never sees it.
+    /// </summary>
+    internal static ClientOAuthOptions? CreateOAuthOptions(string name, McpPluginConfig config, McpSignInOptions? signIn, McpSignInGate? gate)
+    {
+        var declared = config.OAuth;
+        if (declared is not null && (HasAuthorization(config.Headers?.Keys) || HasAuthorization(config.HeaderSources?.Keys)))
+        {
+            // No silent precedence: the credential is a header the entry supplies or a sign-in, not both.
+            throw new ArgumentException($"Plugin '{name}' has both an 'Authorization' header and 'oauth'; use one.");
+        }
+
+        if (declared is null && (config.Headers is { Count: > 0 } || config.HeaderSources is { Count: > 0 }))
+        {
+            return null;
+        }
+
+        if (signIn is null)
+        {
+            return declared is null
+                ? null
+                : throw new ArgumentException($"Plugin '{name}' has an 'oauth' block, and this host has no sign-in configured (McpPluginManager.SignIn).");
+        }
+
+        if (!Path.IsPathFullyQualified(signIn.TokenDirectory))
+        {
+            throw new ArgumentException($"McpSignInOptions.TokenDirectory must be an absolute path; got '{signIn.TokenDirectory}'.");
+        }
+
+        var flow = new McpLoopbackSignIn(name, declared?.CallbackPort ?? McpLoopbackSignIn.DefaultPort(config.Url!), signIn, gate);
+        var tokenFile = McpSignInTokens.PathFor(signIn.TokenDirectory, config.Url!);
+        return new ClientOAuthOptions
+        {
+            // The first thing the flow asks once the server has answered 401. A connection that may not ask and has no
+            // sign-in it could renew on disk stops here, before a client is registered with the authorization server for nothing.
+            AuthServerSelector = servers => gate is not { IsOpen: true } && !McpFileTokenCache.HoldsSignIn(tokenFile, declared?.ClientId is { Length: > 0 })
+                ? throw new McpSignInRequiredException(name, signIn.SignInHint)
+                : servers.Count > 0 ? servers[0] : null,
+            RedirectUri = flow.RedirectUri,
+            ClientId = declared?.ClientId,
+            Scopes = declared?.Scopes is { Count: > 0 } scopes ? [.. scopes] : null,
+            DynamicClientRegistration = new DynamicClientRegistrationOptions { ClientName = signIn.ClientName },
+            TokenCache = new McpFileTokenCache(tokenFile),
+            AuthorizationCallbackHandler = flow.HandleAsync
+        };
+    }
+
+    private static bool HasAuthorization(IEnumerable<string>? headers) =>
+        headers is not null && headers.Any(header => string.Equals(header, "Authorization", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The client of one HTTP plugin. It has no time limit of its own: <see cref="HttpClient.Timeout"/> (100 s by default)

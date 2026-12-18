@@ -294,6 +294,14 @@ public static class McpPluginsConfigLoader
                     fields.SetMap(field, map);
                     break;
 
+                case Field.OAuth:
+                    if (!TryReadOAuth(name, v, reader, out var oauth))
+                    {
+                        return null;
+                    }
+                    fields.OAuth = oauth;
+                    break;
+
                 case Field.AutoReconnect:
                 case Field.TrustReadOnlyHints:
                 case Field.ServerInstructions:
@@ -350,6 +358,55 @@ public static class McpPluginsConfigLoader
                 case Field.HeaderSources:
                     var map = child.GetChildren().Where(c => c.Value is not null).ToDictionary(c => c.Key, c => c.Value!);
                     fields.SetMap(field, map);
+                    break;
+
+                case Field.OAuth:
+                    if (child.Value is not null && !child.GetChildren().Any())
+                    {
+                        reader.Refuse(name, "'oauth' must be an object.");
+                        return null;
+                    }
+                    string? clientId = null;
+                    int? callbackPort = null;
+                    List<string>? scopes = null;
+                    foreach (var part in child.GetChildren())
+                    {
+                        switch (part.Key.ToLowerInvariant())
+                        {
+                            case "clientid":
+                                if (string.IsNullOrWhiteSpace(part.Value))
+                                {
+                                    reader.Refuse(name, "'oauth.clientId' must be a non-empty string.");
+                                    return null;
+                                }
+                                clientId = part.Value;
+                                break;
+
+                            case "callbackport":
+                                if (!int.TryParse(part.Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var port)
+                                    || port is < 1 or > 65535)
+                                {
+                                    reader.Refuse(name, "'oauth.callbackPort' must be a port number (1-65535).");
+                                    return null;
+                                }
+                                callbackPort = port;
+                                break;
+
+                            case "scopes":
+                                if (part.Value is not null && !part.GetChildren().Any())
+                                {
+                                    reader.Refuse(name, "'oauth.scopes' must be an array of strings.");
+                                    return null;
+                                }
+                                scopes = part.GetChildren().Select(c => c.Value).OfType<string>().ToList();
+                                break;
+
+                            default:
+                                reader.Ignore(name, $"Unknown key 'oauth.{part.Key}' was ignored.");
+                                break;
+                        }
+                    }
+                    fields.OAuth = new McpOAuthConfig { ClientId = clientId, CallbackPort = callbackPort, Scopes = scopes };
                     break;
 
                 case Field.AutoReconnect:
@@ -483,6 +540,20 @@ public static class McpPluginsConfigLoader
             reader.Ignore(name, "'headerSources' was ignored: the type is stdio.");
         }
 
+        if (fields.OAuth is not null)
+        {
+            if (transport == McpTransportType.Stdio)
+            {
+                reader.Ignore(name, "'oauth' was ignored: the type is stdio.");
+            }
+            else if (HasAuthorization(fields.Headers) || HasAuthorization(fields.HeaderSources))
+            {
+                // No silent precedence: the credential is a header the entry supplies or a sign-in, not both.
+                reader.Refuse(name, "The entry has both an 'Authorization' header and 'oauth'; use one.");
+                return null;
+            }
+        }
+
         return transport == McpTransportType.Stdio
             ? new McpPluginConfig
             {
@@ -502,11 +573,69 @@ public static class McpPluginsConfigLoader
                 Url = fields.Url,
                 Headers = fields.Headers,
                 HeaderSources = headerSources,
+                OAuth = fields.OAuth,
                 AutoReconnect = fields.AutoReconnect ?? true,
                 TrustReadOnlyHints = fields.TrustReadOnlyHints ?? false,
                 ServerInstructions = fields.ServerInstructions ?? true,
                 TimeoutMs = fields.TimeoutMs ?? defaultTimeoutMs
             };
+    }
+
+    private static bool HasAuthorization(Dictionary<string, string>? headers) =>
+        headers is not null && headers.Keys.Any(k => string.Equals(k, "Authorization", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The <c>oauth</c> block: <c>clientId</c>, <c>callbackPort</c>, <c>scopes</c>. An unknown key is ignored and reported.</summary>
+    private static bool TryReadOAuth(string name, JsonElement value, DocumentReader reader, out McpOAuthConfig? oauth)
+    {
+        oauth = null;
+        if (value.ValueKind != JsonValueKind.Object)
+        {
+            reader.Refuse(name, $"'oauth' must be an object; got {value.ValueKind}.");
+            return false;
+        }
+
+        string? clientId = null;
+        int? callbackPort = null;
+        List<string>? scopes = null;
+        foreach (var property in value.EnumerateObject())
+        {
+            var v = property.Value;
+            switch (property.Name.ToLowerInvariant())
+            {
+                case "clientid":
+                    if (v.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(v.GetString()))
+                    {
+                        reader.Refuse(name, "'oauth.clientId' must be a non-empty string.");
+                        return false;
+                    }
+                    clientId = v.GetString();
+                    break;
+
+                case "callbackport":
+                    if (v.ValueKind != JsonValueKind.Number || !v.TryGetInt32(out var port) || port is < 1 or > 65535)
+                    {
+                        reader.Refuse(name, "'oauth.callbackPort' must be a port number (1-65535).");
+                        return false;
+                    }
+                    callbackPort = port;
+                    break;
+
+                case "scopes":
+                    if (!TryReadStrings(v, out scopes))
+                    {
+                        reader.Refuse(name, "'oauth.scopes' must be an array of strings.");
+                        return false;
+                    }
+                    break;
+
+                default:
+                    reader.Ignore(name, $"Unknown key 'oauth.{property.Name}' was ignored.");
+                    break;
+            }
+        }
+
+        oauth = new McpOAuthConfig { ClientId = clientId, CallbackPort = callbackPort, Scopes = scopes };
+        return true;
     }
 
     private static bool IsEntrySection(string key) => EntrySections.Any(s => Is(key, s));
@@ -523,6 +652,7 @@ public static class McpPluginsConfigLoader
         "url" => Field.Url,
         "headers" => Field.Headers,
         "headersources" => Field.HeaderSources,
+        "oauth" => Field.OAuth,
         "autoreconnect" => Field.AutoReconnect,
         "trustreadonlyhints" => Field.TrustReadOnlyHints,
         "serverinstructions" => Field.ServerInstructions,
@@ -579,6 +709,7 @@ public static class McpPluginsConfigLoader
         Url,
         Headers,
         HeaderSources,
+        OAuth,
         AutoReconnect,
         TrustReadOnlyHints,
         ServerInstructions,
@@ -597,6 +728,7 @@ public static class McpPluginsConfigLoader
         public Dictionary<string, string>? Environment { get; set; }
         public Dictionary<string, string>? Headers { get; set; }
         public Dictionary<string, string>? HeaderSources { get; set; }
+        public McpOAuthConfig? OAuth { get; set; }
 
         public void SetMap(Field field, Dictionary<string, string> map)
         {

@@ -305,8 +305,14 @@ public class McpPluginHotReloader : IAsyncDisposable, IDisposable
                ArgumentsEqual(a.Arguments, b.Arguments) &&
                EnvironmentEqual(a.Environment, b.Environment) &&
                EnvironmentEqual(a.Headers, b.Headers) &&
-               HeaderSourcesEqual(a.HeaderSources, b.HeaderSources);
+               HeaderSourcesEqual(a.HeaderSources, b.HeaderSources) &&
+               OAuthEqual(a.OAuth, b.OAuth);
     }
+
+    private static bool OAuthEqual(McpOAuthConfig? a, McpOAuthConfig? b) =>
+        a is null || b is null
+            ? a is null && b is null
+            : a.ClientId == b.ClientId && a.CallbackPort == b.CallbackPort && ArgumentsEqual(a.Scopes, b.Scopes);
 
     private static bool HeaderSourcesEqual(
         IReadOnlyDictionary<string, IMcpHeaderValueSource>? a, IReadOnlyDictionary<string, IMcpHeaderValueSource>? b)
