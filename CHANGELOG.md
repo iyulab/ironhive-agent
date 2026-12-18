@@ -25,6 +25,9 @@ breaking changes, and each one is marked **Breaking** with a migration note.
   block from entries that authenticate with their own headers, or give the manager `SignIn`. The other plugins of the file
   are not affected.
 
+### Dependencies
+- Re-pinned sibling package(s) `FluxGuard.Remote` 0.30.0 -> 0.32.0, `IronHive.Abstractions` 0.85.0 -> 0.86.0, `IronHive.Extensions.AI` 0.85.0 -> 0.86.0, `IronProw.Core` 0.25.1 -> 0.25.4, `TokenMeter` 0.19.0 -> 0.20.0.
+
 ## [0.97.0] - 2026-12-18
 
 ### Added
