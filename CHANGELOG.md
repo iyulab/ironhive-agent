@@ -8,7 +8,8 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 
 ### Added
 - **A person can sign in to an MCP server that protects itself (OAuth, per the MCP authorization specification).** Give the
-  manager `McpPluginManager.SignIn` (`McpSignInOptions`: token folder, `IMcpSignInPrompt`) and call
+  manager `McpPluginManager.SignIn` (`McpSignInOptions`: token folder, `IMcpSignInPrompt`; with `AddIronHiveAgent`, a
+  registered `McpSignInOptions`) and call
   `McpPluginManager.SignInAsync(name, config)` for an HTTP entry with an `oauth` block (`clientId`, `callbackPort`, `scopes` -
   all optional; `McpPluginConfig.OAuth`) or with no block and no headers: it opens the server's sign-in page once, receives the
   answer on `http://localhost:<port>/callback`, and keeps the tokens per server URL in a file only the user reads (where the platform lets a file say so); later connections
@@ -22,7 +23,8 @@ breaking changes, and each one is marked **Breaking** with a migration note.
   refused: one with an `oauth` block on a manager without `McpPluginManager.SignIn` (the plugin fails with an
   `ArgumentException` that names it), one with an `Authorization` header (`headers` or `headerSources`) beside `oauth`, and one
   whose `oauth` is not an object (or whose `callbackPort` / `clientId` / `scopes` have the wrong shape). Migration: remove the
-  block from entries that authenticate with their own headers, or give the manager `SignIn`. The other plugins of the file
+  block from entries that authenticate with their own headers, or give the manager `SignIn` (with `AddIronHiveAgent`, register a
+  `McpSignInOptions`). The other plugins of the file
   are not affected.
 
 ### Dependencies

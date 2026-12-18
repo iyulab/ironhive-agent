@@ -89,7 +89,17 @@ public static class AgentServiceCollectionExtensions
         });
 
         // Register MCP plugin manager
-        services.AddSingleton<IMcpPluginManager, McpPluginManager>();
+        // A registered IMcpElicitationHandler, IMcpToolCallGuard and McpSignInOptions reach it; none is required.
+        services.AddSingleton<IMcpPluginManager>(sp =>
+        {
+            var logger = sp.GetService<ILogger<McpPluginManager>>();
+            var guard = sp.GetService<IMcpToolCallGuard>();
+            var time = sp.GetService<TimeProvider>();
+            var signIn = sp.GetService<McpSignInOptions>();
+            return sp.GetService<IMcpElicitationHandler>() is { } elicitation
+                ? new McpPluginManager(elicitation, logger, guard, time) { SignIn = signIn }
+                : new McpPluginManager(logger, guard, time) { SignIn = signIn };
+        });
         // What each connected server says about itself (its `instructions`) joins the system instructions, per plugin
         // (McpPluginConfig.ServerInstructions turns one off). Resolves the last IMcpPluginManager registration.
         services.AddSingleton<ISystemInstructionContributor>(sp => new McpServerInstructions(sp.GetRequiredService<IMcpPluginManager>()));

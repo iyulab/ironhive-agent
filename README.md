@@ -282,7 +282,7 @@ reconnects the plugin (the hot reloader compares `headers` and `headerSources` t
 
 **A person signing in (OAuth).** A server that protects itself per the MCP authorization specification answers 401 with a
 challenge. Give the manager `McpPluginManager.SignIn` (`McpSignInOptions`: the token folder and an `IMcpSignInPrompt` that
-shows the page) and call `SignInAsync(name, config)` when the person asks to sign in: it sends them to the server's sign-in
+shows the page; with `AddIronHiveAgent`, register a `McpSignInOptions` in the container) and call `SignInAsync(name, config)` when the person asks to sign in: it sends them to the server's sign-in
 page once, waits on a loopback address for the browser to come back (authorization code with PKCE), connects, and keeps the
 tokens in one file per server URL, readable by the user only where the platform lets a file say so. Later connections use and
 renew them without asking. It applies to an HTTP entry with an `oauth` block

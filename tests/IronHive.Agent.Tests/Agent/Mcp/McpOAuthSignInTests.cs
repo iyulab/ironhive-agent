@@ -6,7 +6,9 @@ using System.Text.Json;
 using System.Web;
 using AwesomeAssertions;
 using IronHive.Agent.Mcp;
+using IronHive.Agent.Extensions;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace IronHive.Agent.Tests.Agent.Mcp;
 
@@ -543,6 +545,18 @@ public sealed class McpOAuthSignInTests : IDisposable
         readsThatFoundNothing.Should().Be(0, "a read never sees a half-written or missing file");
         (await cache.GetTokensAsync(Ct))!.AccessToken.Should().StartWith("token-");
         Directory.GetFiles(_tokens).Should().ContainSingle("no temporary file is left beside it");
+    }
+
+    [Fact]
+    public void ARegisteredSignIn_ReachesTheManagerTheContainerBuilds()
+    {
+        var signIn = new McpSignInOptions { TokenDirectory = _tokens };
+
+        using var with = new ServiceCollection().AddIronHiveAgent().AddSingleton(signIn).BuildServiceProvider();
+        using var without = new ServiceCollection().AddIronHiveAgent().BuildServiceProvider();
+
+        with.GetRequiredService<IMcpPluginManager>().Should().BeOfType<McpPluginManager>().Which.SignIn.Should().BeSameAs(signIn);
+        without.GetRequiredService<IMcpPluginManager>().Should().BeOfType<McpPluginManager>().Which.SignIn.Should().BeNull();
     }
 
     [Fact]
