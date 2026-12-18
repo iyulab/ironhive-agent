@@ -140,6 +140,16 @@ internal sealed class McpFileTokenCache(string path) : ITokenCache
         }
     }
 
+    /// <summary>What tells one sign-in in the file from the next: empty when the file holds none.</summary>
+    public static string Stamp(string path)
+    {
+        var cache = new McpFileTokenCache(path);
+        lock (cache._gate)
+        {
+            return cache.Read() is { } tokens ? tokens.RefreshToken ?? tokens.AccessToken : string.Empty;
+        }
+    }
+
     public ValueTask<TokenContainer?> GetTokensAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

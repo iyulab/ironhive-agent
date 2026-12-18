@@ -37,6 +37,8 @@ public sealed class McpOAuthSignInTests : IDisposable
     private int _registrations;
     private int _authorizations;
     private int _refreshes;
+    private int _refusedRefreshes;
+    private volatile int _refreshDelayMs;
     private volatile string? _denyWith;
 
     public McpOAuthSignInTests()
@@ -289,6 +291,48 @@ public sealed class McpOAuthSignInTests : IDisposable
         browser.Shown.Should().ContainSingle();
         manager.ConnectedPlugins.Should().Contain("hub");
         manager.PendingPlugins.Should().NotContainKey("hub");
+    }
+
+    [Fact]
+    public async Task TwoSessionsOfOneHome_BothKeepWorking_WhenTheServerRotatesTheRefreshToken()
+    {
+        // The authorization server here issues a new refresh token at every renewal and forgets the one it was given.
+        await using var first = Manager(new Browser());
+        await first.SignInAsync("hub", Entry(), Ct);
+        await using var second = Manager(prompt: null);
+        await second.ConnectAsync("hub", Entry(), Ct);
+        var none = new Dictionary<string, object?>();
+
+        _accessTokens.Clear();
+        (await first.CallToolAsync("hub", "ping", none, Ct)).IsError.Should().BeFalse("the first session renews");
+        _accessTokens.Clear();
+        (await second.CallToolAsync("hub", "ping", none, Ct)).IsError.Should().BeFalse("the second session renews with what the first one wrote");
+        _accessTokens.Clear();
+        (await first.CallToolAsync("hub", "ping", none, Ct)).IsError.Should().BeFalse("and the first one again");
+
+        _refreshes.Should().Be(3);
+        _authorizations.Should().Be(1, "nobody was asked again");
+    }
+
+    [Fact]
+    public async Task TwoSessionsOfOneHome_RenewingAtOnce_BothKeepWorking()
+    {
+        await using var first = Manager(new Browser());
+        await first.SignInAsync("hub", Entry(), Ct);
+        await using var second = Manager(prompt: null);
+        await second.ConnectAsync("hub", Entry(), Ct);
+        var none = new Dictionary<string, object?>();
+
+        _refreshDelayMs = 400; // long enough that both renewals are in flight with the same refresh token
+        _accessTokens.Clear();
+        var calls = await Task.WhenAll(
+            first.CallToolAsync("hub", "ping", none, Ct),
+            second.CallToolAsync("hub", "ping", none, Ct));
+        _refreshDelayMs = 0;
+
+        _refusedRefreshes.Should().BeGreaterThan(0, "the two renewals met with one refresh token");
+        calls.Should().OnlyContain(c => !c.IsError, "the session that lost the renewal uses what the other one wrote");
+        _authorizations.Should().Be(1, "nobody was asked again");
     }
 
     [Fact]
@@ -859,8 +903,10 @@ public sealed class McpOAuthSignInTests : IDisposable
                 }
                 else if (form["grant_type"] == "refresh_token")
                 {
+                    await Task.Delay(_refreshDelayMs);
                     if (!_refreshTokens.TryRemove(form["refresh_token"] ?? string.Empty, out _))
                     {
+                        Interlocked.Increment(ref _refusedRefreshes);
                         response.StatusCode = 400;
                         await JsonAsync(response, """{"error":"invalid_grant"}""");
                         return;

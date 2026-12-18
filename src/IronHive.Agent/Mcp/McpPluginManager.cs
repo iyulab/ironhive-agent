@@ -150,9 +150,15 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
         try
         {
             // The handshake of a sign-in holds the person's time at the sign-in page as well as the server's answers.
-            await ConnectCoreAsync(
-                name, transport, config, cancellationToken,
-                gate is null ? HandshakeTimeout : HandshakeTimeout + (SignIn?.CallbackTimeout ?? TimeSpan.Zero));
+            var next = transport;
+            await AfterAnotherSessionRenewedAsync(config, async () =>
+            {
+                var current = Interlocked.Exchange(ref next, null) ?? Transport(name, config, gate);
+                await ConnectCoreAsync(
+                    name, current, config, cancellationToken,
+                    gate is null ? HandshakeTimeout : HandshakeTimeout + (SignIn?.CallbackTimeout ?? TimeSpan.Zero));
+                return true;
+            });
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -241,14 +247,85 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
         attempt.CancelAfter(TimeSpan.FromMilliseconds(config.TimeoutMs > 0 ? config.TimeoutMs : 30000));
         try
         {
-            await ConnectCoreAsync(name, Transport(name, config), config, attempt.Token);
-            return true;
+            return await AfterAnotherSessionRenewedAsync(config, async () =>
+            {
+                await ConnectCoreAsync(name, Transport(name, config), config, attempt.Token);
+                return true;
+            });
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             NoteConnectionFailed(name, config, ex);
             return false;
         }
+    }
+
+    // Two sessions of one home can renew at once with the same refresh token, and a server that rotates it honours one of
+    // them. The other is told that a person must sign in while the tokens it needs are already in the file: when the file
+    // changed under the failure, it asks once more. The refused request never reached the tool.
+    private async Task<T> AfterAnotherSessionRenewedAsync<T>(McpPluginConfig config, Func<Task<T>> send)
+    {
+        var before = SignInStamp(config);
+        try
+        {
+            return await send();
+        }
+        catch (Exception ex) when (before is not null && NeedsSignIn(ex))
+        {
+            if (!await AnotherSessionRenewedAsync(config, before))
+            {
+                throw;
+            }
+        }
+
+        return await send();
+    }
+
+    // The session that won the renewal hears of its tokens at about the moment the other one hears of its refusal, and
+    // then writes them: a sign-in that was in the file gets a moment to be replaced. A file that held none is not waited for.
+    private async Task<bool> AnotherSessionRenewedAsync(McpPluginConfig config, string before)
+    {
+        for (var waited = TimeSpan.Zero; ; waited += RenewalPoll)
+        {
+            if (SignInStamp(config) is { Length: > 0 } now && now != before)
+            {
+                return true;
+            }
+
+            if (before.Length == 0 || waited >= RenewalWait)
+            {
+                return false;
+            }
+
+            await Task.Delay(RenewalPoll, _time);
+        }
+    }
+
+    private static readonly TimeSpan RenewalPoll = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>How long a refused renewal waits for the tokens of the session that won it.</summary>
+    internal TimeSpan RenewalWait { get; set; } = TimeSpan.FromSeconds(2);
+
+    // Null for an entry that never signs in (not HTTP, its own headers, or a host with no sign-in).
+    private string? SignInStamp(McpPluginConfig config) =>
+        SignIn is { } signIn && TransportFactory is null
+            && config is { Transport: McpTransportType.Http, Url: { Length: > 0 } url }
+            && (config.OAuth is not null || (config.Headers is not { Count: > 0 } && config.HeaderSources is not { Count: > 0 }))
+            && Path.IsPathFullyQualified(signIn.TokenDirectory)
+                ? McpFileTokenCache.Stamp(McpSignInTokens.PathFor(signIn.TokenDirectory, url))
+                : null;
+
+    private static bool NeedsSignIn(Exception? error)
+    {
+        for (; error is not null; error = error.InnerException)
+        {
+            if (error is McpSignInRequiredException)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -497,7 +574,9 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
 
         return await DispatchAsync(
             pluginName, toolName, args, FunctionInvokingChatClient.CurrentContext?.CallContent?.CallId,
-            () => wrapper.Client.CallToolAsync(toolName, args, progress: null, cancellationToken: cancellationToken).AsTask(),
+            () => AfterAnotherSessionRenewedAsync(
+                wrapper.Config,
+                () => wrapper.Client.CallToolAsync(toolName, args, progress: null, cancellationToken: cancellationToken).AsTask()),
             cancellationToken);
     }
 
@@ -971,15 +1050,17 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
         using var inFlight = TrackCall(awaiting.PluginName, new McpCallInfo(awaiting.ToolName, awaiting.CallId) { TapMark = TapMark(awaiting.PluginName) });
         return await DispatchAsync(
             awaiting.PluginName, awaiting.ToolName, awaiting.Arguments, awaiting.CallId,
-            () => wrapper.Client.CallToolAsync(
-                new CallToolRequestParams
-                {
-                    Name = awaiting.ToolName,
-                    Arguments = arguments,
-                    RequestState = awaiting.RequestState,
-                    InputResponses = inputResponses,
-                },
-                cancellationToken).AsTask(),
+            () => AfterAnotherSessionRenewedAsync(
+                wrapper.Config,
+                () => wrapper.Client.CallToolAsync(
+                    new CallToolRequestParams
+                    {
+                        Name = awaiting.ToolName,
+                        Arguments = arguments,
+                        RequestState = awaiting.RequestState,
+                        InputResponses = inputResponses,
+                    },
+                    cancellationToken).AsTask()),
             cancellationToken);
     }
 

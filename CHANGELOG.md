@@ -16,7 +16,8 @@ breaking changes, and each one is marked **Breaking** with a migration note.
   renew them silently. Only `SignInAsync` asks - `ConnectAsync`, retries, reloads and a connected plugin's own requests fail
   with `McpSignInRequiredException` instead (with no sign-in on disk to renew, before anything is registered with the authorization server)
   (`McpSignInOptions.SignInHint` is appended; `{plugin}` in it becomes the plugin's name). `McpSignInTokens.Exists` / `Remove`
-  sign out.
+  sign out. Sessions that share a token folder keep working when the server rotates the refresh token: one that loses a
+  renewal to another uses the tokens that one wrote.
 
 ### Changed
 - **Breaking: the `oauth` key of an HTTP plugin entry is read, not ignored.** Three entries that connected before are now

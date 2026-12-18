@@ -302,7 +302,7 @@ plugins:
 Only `SignInAsync` shows the page. `ConnectAsync`, a retry (`ReconnectAsync`, `ReconnectPendingAsync`), a reload, and a
 connected plugin whose tokens stop working mid-session never do: a server that needs a new sign-in fails there with
 `McpSignInRequiredException` - when there is no sign-in on disk to renew, before anything is registered with the authorization server (`McpSignInOptions.SignInHint` is
-appended - what the reader should run, `{plugin}` in it becoming the plugin's name; a tool call returns it as its error), and connects on a later retry once the tokens are on disk. `SignInAsync` on a manager whose `Prompt` is null
+appended - what the reader should run, `{plugin}` in it becoming the plugin's name; a tool call returns it as its error), and connects on a later retry once the tokens are on disk. Several sessions may share the token folder: when two renew at once and the server honours one refresh token, the other uses what the first one wrote (it waits up to two seconds for it). `SignInAsync` on a manager whose `Prompt` is null
 throws. While the page is open, only the answer to that sign-in (its `state`) ends the wait; `CallbackTimeout` (5 minutes)
 bounds it, a sign-in address without a `state` is not opened, and a callback port that is taken is reported with the port.
 `McpSignInTokens.Exists` / `Remove` are the sign-out; a connection that is already open keeps and renews the tokens it holds,
