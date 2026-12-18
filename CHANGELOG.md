@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
-## [Unreleased]
+## [0.98.0] - 2026-12-19
 
 ### Added
 - **A person can sign in to an MCP server that protects itself (OAuth, per the MCP authorization specification).** Give the
