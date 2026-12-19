@@ -6,6 +6,17 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 
 ## [Unreleased]
 
+### Changed
+- **Breaking (by observation): a `deny` or `ask` shell rule now judges each command it can see a line run, not only the
+  line as a whole.** `deny: git tag*` refuses `git status && git tag v2`, `echo $(git tag v2)`, `FOO=1 git tag v2`,
+  `if git tag v2; then …`, `sudo git tag v2`, `eval "git tag v2"` and `sh -c "git tag v2"` / `cmd /d /c git tag v2`, which it
+  used to let through under a broader allow; the stricter verdict wins and names the rule that matched, unless the line is
+  allowed by its exact text (or a rule made only of `*`) at a higher priority. The README lists the forms it sees; it is not a sandbox. Migration: a line
+  that reached a denied or asked command only as one step of a chain now gets that verdict - allow that exact line at a
+  higher priority if it should run. Quotes are not parsed, so text after `;`, `&`, `|` or `(` inside a quoted argument (a
+  commit message) is read as a command too and can be refused where it was asked about before. A pattern still matches from
+  the start of a command: write `git push *--force*` to catch a flag placed after other arguments.
+
 ### Dependencies
 - Re-pinned sibling package(s) `IronProw.Core` 0.25.4 -> 0.25.5.
 

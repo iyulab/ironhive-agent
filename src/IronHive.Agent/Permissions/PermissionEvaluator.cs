@@ -58,7 +58,7 @@ public class PermissionEvaluator : IPermissionEvaluator
         }
 
         var line = command.Trim();
-        var verdict = EvaluateRules(_config.Bash, line);
+        var verdict = StricterStep(line, EvaluateRules(_config.Bash, line));
         if (verdict.Action != PermissionAction.Allow || verdict.MatchedRule is not { } rule
             || CoversWhatAShellMakesOfIt(rule.Pattern) || !CanRunMoreThanItsCommand(line))
         {
@@ -82,6 +82,52 @@ public class PermissionEvaluator : IPermissionEvaluator
             Reason = $"The command line can run more than one command or redirect it, which the rule '{rule.Pattern}' does not cover"
         };
     }
+
+    // A rule speaks about a command, and one line can run several: "git status && git tag v2", "sh -c 'git tag v2'". A deny
+    // or ask rule that matches any of them decides the line when it is stricter than what the line as a whole got - so a deny
+    // of "git tag*" refuses every step that is git tag, wherever it stands. Only matched rules count: a step no rule names
+    // does not fall to the default action here (a chained line under a narrower allow already asks, below), and a step's rule
+    // of lower priority than the rule that judged the whole line does not override it - the order the rules keep for a single
+    // command - so an allow of the exact line at a higher priority still lets it run.
+    private PermissionResult StricterStep(string line, PermissionResult verdict)
+    {
+        if (verdict.Action == PermissionAction.Deny)
+        {
+            return verdict;
+        }
+
+        // Compared with the rule that judged the whole line, not with the step that won so far: an ask of high priority on one
+        // step must not lift the bar a deny on another step has to clear.
+        // And only a rule that describes the whole line - the exact line, or one made only of '*' - sets that bar: a prefix
+        // pattern matching a chained line ("npm publish*" on "npm publish && git tag v2") speaks about its first command only.
+        var linePriority = verdict.MatchedRule is { } lineRule && CoversWhatAShellMakesOfIt(lineRule.Pattern)
+            ? lineRule.Priority
+            : int.MinValue;
+        foreach (var step in ShellSteps.Of(line))
+        {
+            var stepVerdict = EvaluateRules(_config.Bash, step);
+            if (stepVerdict.MatchedRule is not { } stepRule || Strictness(stepVerdict.Action) <= Strictness(verdict.Action)
+                || stepRule.Priority < linePriority)
+            {
+                continue;
+            }
+
+            verdict = new PermissionResult
+            {
+                Action = stepVerdict.Action,
+                MatchedRule = stepRule,
+                Reason = stepVerdict.Reason ?? $"A command in the line matches the rule '{stepRule.Pattern}': {Shorten(step)}",
+            };
+            if (verdict.Action == PermissionAction.Deny)
+            {
+                break;
+            }
+        }
+
+        return verdict;
+    }
+
+    private static string Shorten(string step) => step.Length <= 80 ? step : string.Concat(step.AsSpan(0, 77), "...");
 
     // The two rules taken at their word: one that is the exact line, and one that allows every command.
     private static bool CoversWhatAShellMakesOfIt(string pattern) =>

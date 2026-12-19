@@ -794,7 +794,19 @@ from its arguments. To allow more, add a rule per command you accept, knowing wh
 An allow rule covers one command as written. A line that either shell the tool runs (`cmd.exe`, `bash`) could read as more
 than that - `;`, `&`, `|`, `<`, `>`, a line break, a backtick, `$(`, `${` or `$[` - is asked about, even inside quotes (the
 line is not parsed). Two rules are taken at their word: one that is the exact line, also beside a broader `allow` rule of the same
-priority, and one made only of `*`. A `deny` still reads the whole line. What the program itself then does is not judged:
+priority, and one made only of `*`. A `deny` or `ask` rule is matched against the whole line and against each command
+it can see the line run: the pieces between those operators and inside `( )`, `{ }` and substitutions; each piece as written
+and again behind every prefix that runs what follows it (`if`/`while`/`until`, `!`, `VAR=value`, `env`, `sudo`, `nice`,
+`timeout`, `xargs`, `nohup`, `time`, `exec`, `eval`, `call`, …, and for a program that runs its arguments, after any of its
+own options); and the string a literal `sh|bash -c`, `cmd /c` (after other
+switches) or `pwsh -Command` is given, at any path. So `deny: git tag*` refuses `git status && git tag v2`,
+`FOO=1 git tag v2` and `sh -c "git tag v2"`. The stricter verdict wins, unless the line is allowed by its exact text or by a rule made only of
+`*` at a higher priority; a piece no rule names does not fall to the default action. Quotes are not parsed, so text after an operator
+inside a quoted argument is read as a command too (`git commit -m "fix; sudo handling"` meets `deny: sudo *`). This is not a
+sandbox: what a program builds and runs from its arguments (`git -c alias.x=!cmd`, encoded or generated commands, a prefix
+this list does not name) is not seen - where a command must never run, do not offer the shell, or allow only named commands
+and leave the default at `ask` or `deny`. A pattern is matched from the start of a command, so flags it does not place are
+not found: write `git push *--force*` to refuse `git push origin main --force` as well as `git push --force`. What the program itself then does is not judged:
 `git -c alias.x=!cmd x` runs another program and `git log --output=file` writes one.
 `Bash` rules are matched against text; they do not confine what an allowed program does. `git show HEAD:.env`,
 `git mv secrets public` or `dotnet run` read and move whatever the process can, and the `Read` and `Edit` rules and
