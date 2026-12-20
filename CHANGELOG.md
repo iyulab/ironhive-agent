@@ -6,6 +6,13 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 
 ## [Unreleased]
 
+### Added
+- **A policy can say that no call of a tool could pass: `IToolCallPolicy.RefusesEveryCall(toolName)`.** A host uses it to leave
+  such a tool out of the list it offers the model. `ToolCallPolicy` answers from the rules (a tool denied by name; a file tool or the
+  shell whose rules deny every path or command, inside the working directory and outside it) and says `false` whenever a call may
+  still be allowed or asked about. `IPermissionEvaluator.DeniesEvery(permissionType)` is the question it puts to the rules. Both have
+  a default implementation that answers `false`, so a policy or an evaluator of your own keeps compiling.
+
 ### Changed
 - **Breaking (by observation): a `deny` or `ask` shell rule now judges each command it can see a line run, not only the
   line as a whole.** `deny: git tag*` refuses `git status && git tag v2`, `echo $(git tag v2)`, `FOO=1 git tag v2`,

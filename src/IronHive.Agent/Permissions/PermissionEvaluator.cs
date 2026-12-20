@@ -537,6 +537,31 @@ public class PermissionEvaluator : IPermissionEvaluator
         };
     }
 
+    /// <inheritdoc />
+    public bool DeniesEvery(string permissionType) => permissionType.ToLowerInvariant() switch
+    {
+        "read" => DeniesEveryPath(_config.Read),
+        "edit" or "write" => DeniesEveryPath(_config.Edit),
+        "bash" or "shell" => DeniesEveryTarget(_config.Bash, pattern => pattern.AsSpan().IndexOfAnyExcept('*') < 0),
+        _ => false,
+    };
+
+    // A path outside the working directory answers to the external-directory rules instead.
+    private bool DeniesEveryPath(List<PermissionRule> rules) =>
+        DeniesEveryTarget(rules, IsEveryPath) && DeniesEveryTarget(_config.ExternalDirectory, IsEveryPath);
+
+    private static bool IsEveryPath(string pattern) => pattern is "**" or "**/*" or "**/**";
+
+    // Settled by a deny of everything that no other rule outranks (at equal priority the deny goes first), or by a default of
+    // Deny where no rule allows or asks. Anything else may let some target through, and is not looked into further.
+    private bool DeniesEveryTarget(List<PermissionRule> rules, Func<string, bool> isEverything)
+    {
+        var denied = rules.Where(r => r.Action == PermissionAction.Deny && isEverything(r.Pattern)).Select(r => (int?)r.Priority).Max();
+        return denied is { } priority
+            ? rules.All(r => r.Action == PermissionAction.Deny || r.Priority <= priority)
+            : _config.DefaultAction == PermissionAction.Deny && rules.All(r => r.Action == PermissionAction.Deny);
+    }
+
     private PermissionResult EvaluateRules(
         List<PermissionRule> rules, string target, bool forPaths = false,
         Func<PermissionRule, string?>? otherPatternOf = null)

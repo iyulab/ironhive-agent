@@ -913,6 +913,9 @@ Then the gate runs `IToolCallPolicy.Evaluate` and acts on `RiskAssessment.Verdic
 | `Ask` | `IHumanApprovalService.RequestApprovalAsync` is called; approval runs the tool (with `ModifiedArguments` applied if the approver edited them), rejection returns `Approval rejected: <reason>`, and `ApprovalResult.Defer(note)` returns `AwaitingApproval` — the call did not run, its outcome comes in a later message (the approver delivers it) |
 
 A refusal is always a tool *result*, never an exception, so the model can read it and change course.
+To leave a tool the rules can never let through out of what the model is offered, ask
+`IToolCallPolicy.RefusesEveryCall(toolName)` when you build the tool list: `true` means no call of it can run, whatever its
+arguments; one path or command that may be allowed or asked about makes it `false`.
 An `Ask` verdict with **no approval service registered is refused**, not passed through — a gate that
 lets "ask" through when nobody can be asked is a silent no-op. Either register an
 `IHumanApprovalService`, set the rule (or `DefaultAction`) to `Allow`, or leave the gate out. Remembering an

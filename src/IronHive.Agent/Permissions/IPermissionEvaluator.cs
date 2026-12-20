@@ -119,6 +119,15 @@ public interface IPermissionEvaluator
     bool IsReadOnlyTool(string toolName);
 
     /// <summary>
+    /// Whether the rules deny every target of a permission type - every path for <c>read</c> and <c>edit</c>, inside the working
+    /// directory and outside it, every command for <c>bash</c> - so that no call of that type can run. <c>true</c> only when the
+    /// rules settle it; <c>false</c> when a target may be allowed or asked about, for a type that is judged by tool name, and
+    /// for an evaluator that does not answer the question.
+    /// </summary>
+    /// <param name="permissionType"><c>read</c>, <c>edit</c> or <c>bash</c>.</param>
+    bool DeniesEvery(string permissionType) => false;
+
+    /// <summary>
     /// Evaluates permission for a generic tool operation.
     /// </summary>
     /// <param name="permissionType">Type of permission (read, edit, bash, mcp, tool, etc.).</param>

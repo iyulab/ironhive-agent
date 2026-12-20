@@ -18,6 +18,14 @@ public interface IToolCallPolicy
     /// <param name="arguments">The call's arguments; may be null.</param>
     /// <returns>The verdict, with its risk level, reason and approval prompt.</returns>
     RiskAssessment Evaluate(string toolName, IDictionary<string, object?>? arguments);
+
+    /// <summary>
+    /// Whether no call of <paramref name="toolName"/> can run, whatever its arguments. A host leaves such a tool out of what it
+    /// offers the model; <see cref="Evaluate"/> still refuses the call. <c>true</c> only when that is certain - a policy that
+    /// does not answer the question says <c>false</c>, and the tool is offered.
+    /// </summary>
+    /// <param name="toolName">The tool's function name.</param>
+    bool RefusesEveryCall(string toolName) => false;
 }
 
 /// <summary>
@@ -184,6 +192,34 @@ public sealed class ToolCallPolicy : IToolCallPolicy
             _ when toolName.StartsWith("mcp__", StringComparison.Ordinal) || _isMcpTool?.Invoke(toolName) == true
                 => AssessMcpTool(toolName),
             _ => AssessTool(toolName)
+        };
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A tool judged by name is refused when its name is. A file tool or the shell is refused when a <c>Tools</c> rule denies it by
+    /// name, or when the rules of the category it needs deny every path or command
+    /// (<see cref="IPermissionEvaluator.DeniesEvery"/>); one allowed or asked-about path keeps it. The directory tools are
+    /// decided by name only.
+    /// </remarks>
+    public bool RefusesEveryCall(string toolName)
+    {
+        ArgumentNullException.ThrowIfNull(toolName);
+
+        if (BuiltInToolNames.HasOwnCategory(toolName) && DeniedByName(toolName) is not null)
+        {
+            return true;
+        }
+
+        return BuiltInToolNames.Normalize(toolName) switch
+        {
+            "read_file" => _evaluator.DeniesEvery("read"),
+            "write_file" or "delete_file" => _evaluator.DeniesEvery("edit"),
+            "edit_file" or "move_file" => _evaluator.DeniesEvery("edit") || _evaluator.DeniesEvery("read"),
+            "shell" or "execute_command" => _evaluator.DeniesEvery("bash"),
+            // Judged by name, so one answer stands for every call (a directory tool's folder can only make it stricter)
+            "glob_files" or "grep_files" or "list_directory" => AssessTool(toolName).Verdict == PermissionAction.Deny,
+            _ => Evaluate(toolName, null).Verdict == PermissionAction.Deny,
         };
     }
 
