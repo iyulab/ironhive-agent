@@ -33,6 +33,22 @@ public static class PermissionEvaluatorExtensions
     public static FileReadRules ToReadRules(this IPermissionEvaluator evaluator)
     {
         ArgumentNullException.ThrowIfNull(evaluator);
+        if (evaluator.Layers is { Count: > 1 } layers)
+        {
+            // Each set of rules on its own: whether a file was asked about with its search is a question about one rule of one set.
+            FileReadRules[] each = [.. layers.Select(ReadRulesOf)];
+            return new FileReadRules
+            {
+                IsVisible = path => each.All(rules => rules.IsVisible(path)),
+                MayReturnContent = (searchDirectory, file) => each.All(rules => rules.MayReturnContent(searchDirectory, file)),
+            };
+        }
+
+        return ReadRulesOf(evaluator);
+    }
+
+    private static FileReadRules ReadRulesOf(IPermissionEvaluator evaluator)
+    {
         return new FileReadRules
         {
             IsVisible = path => IsVisible(evaluator, path),

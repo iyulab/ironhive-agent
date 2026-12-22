@@ -11,27 +11,83 @@ public class PermissionEvaluator : IPermissionEvaluator
     private readonly PermissionConfig _config;
     private readonly ConcurrentDictionary<(string Pattern, bool ForPaths, bool IgnoreCase), Regex> _patternCache = new();
 
+    // The configuration whose working directory every set of rules judges paths against, and the sets that restrict this one.
+    private readonly PermissionConfig _place;
+    private readonly PermissionEvaluator[] _restrictions = [];
+
+    /// <summary>
+    /// Creates the evaluator over <paramref name="config"/> (<see cref="PermissionConfig.CreateDefault"/> when none is given)
+    /// and the configuration it is <see cref="PermissionConfig.RestrictedBy"/>, as that is set now.
+    /// </summary>
     public PermissionEvaluator(PermissionConfig? config = null)
     {
         _config = config ?? PermissionConfig.CreateDefault();
+        _place = _config;
+        Layers = [this];
+        if (_config.RestrictedBy is null)
+        {
+            return;
+        }
+
+        var sets = new List<PermissionConfig>();
+        for (var set = _config; set is not null; set = set.RestrictedBy)
+        {
+            if (sets.Contains(set))
+            {
+                throw new ArgumentException("The configuration is restricted by itself", nameof(config));
+            }
+
+            sets.Add(set);
+        }
+
+        PermissionEvaluator[] layers = [.. sets.Select(set => new PermissionEvaluator(set, _place))];
+        Layers = layers;
+        _restrictions = layers[1..];
+    }
+
+    // One set of rules on its own.
+    private PermissionEvaluator(PermissionConfig config, PermissionConfig place)
+    {
+        _config = config;
+        _place = place;
+        Layers = [this];
     }
 
     /// <inheritdoc />
-    public PermissionResult EvaluateRead(string filePath)
+    public IReadOnlyList<IPermissionEvaluator> Layers { get; }
+
+    // A restriction can only take away: its verdict counts where it is the stricter one. Between two verdicts of one
+    // strictness, the one a rule speaks in says more.
+    private PermissionResult Restricted(PermissionResult verdict, Func<PermissionEvaluator, PermissionResult> judge)
     {
-        return EvaluatePathRules(_config.Read, filePath);
+        foreach (var restriction in _restrictions)
+        {
+            var other = judge(restriction);
+            var order = Strictness(other.Action).CompareTo(Strictness(verdict.Action));
+            if (order > 0 || (order == 0 && verdict.MatchedRule is null && other.MatchedRule is not null))
+            {
+                verdict = other;
+            }
+        }
+
+        return verdict;
     }
 
     /// <inheritdoc />
-    public PermissionResult EvaluateEdit(string filePath)
-    {
-        return EvaluatePathRules(_config.Edit, filePath);
-    }
+    public PermissionResult EvaluateRead(string filePath) =>
+        Restricted(EvaluatePathRules(_config.Read, filePath), set => set.EvaluateRead(filePath));
 
     /// <inheritdoc />
-    public PermissionResult EvaluateDelete(string filePath)
+    public PermissionResult EvaluateEdit(string filePath) =>
+        Restricted(EvaluatePathRules(_config.Edit, filePath), set => set.EvaluateEdit(filePath));
+
+    /// <inheritdoc />
+    public PermissionResult EvaluateDelete(string filePath) =>
+        Restricted(DeleteByOwnRules(filePath), set => set.EvaluateDelete(filePath));
+
+    private PermissionResult DeleteByOwnRules(string filePath)
     {
-        var edit = EvaluateEdit(filePath);
+        var edit = EvaluatePathRules(_config.Edit, filePath);
         if (edit.Action == PermissionAction.Allow && _config.AskBeforeDelete)
         {
             // The edit rules allow it; deleting still asks. The allowing rule stays as the match, so a caller can tell
@@ -49,7 +105,10 @@ public class PermissionEvaluator : IPermissionEvaluator
     }
 
     /// <inheritdoc />
-    public PermissionResult EvaluateBash(string command)
+    public PermissionResult EvaluateBash(string command) =>
+        Restricted(BashByOwnRules(command), set => set.EvaluateBash(command));
+
+    private PermissionResult BashByOwnRules(string command)
     {
         // First check for always-deny patterns (dangerous commands)
         if (ShellCommandRisk.IsAlwaysDenied(command))
@@ -147,7 +206,10 @@ public class PermissionEvaluator : IPermissionEvaluator
         System.Buffers.SearchValues.Create(";&|<>`\r\n");
 
     /// <inheritdoc />
-    public PermissionResult EvaluateExternalDirectory(string directoryPath)
+    public PermissionResult EvaluateExternalDirectory(string directoryPath) =>
+        Restricted(ExternalByOwnRules(directoryPath), set => set.EvaluateExternalDirectory(directoryPath));
+
+    private PermissionResult ExternalByOwnRules(string directoryPath)
     {
         var resolved = ResolvePath(directoryPath);
         var verdict = AlongItsLinks(
@@ -350,7 +412,7 @@ public class PermissionEvaluator : IPermissionEvaluator
     private ResolvedPath ResolvePath(string path)
     {
         var root = Path.TrimEndingDirectorySeparator(
-            AsOpened(_config.WorkingDirectory ?? Directory.GetCurrentDirectory()));
+            AsOpened(_place.WorkingDirectory ?? Directory.GetCurrentDirectory()));
 
         string full;
         bool keptAsWritten;
@@ -361,7 +423,7 @@ public class PermissionEvaluator : IPermissionEvaluator
             // how a directory tool's missing path is put to the rules, and the tool then uses the working directory itself.
             keptAsWritten = path != "." && IsKeptAsWritten(Path.IsPathRooted(path)
                 ? path
-                : Path.Combine(_config.WorkingDirectory ?? Directory.GetCurrentDirectory(), path));
+                : Path.Combine(_place.WorkingDirectory ?? Directory.GetCurrentDirectory(), path));
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
@@ -487,13 +549,14 @@ public class PermissionEvaluator : IPermissionEvaluator
     }
 
     /// <inheritdoc />
-    public PermissionResult EvaluateMcpTool(string toolName)
-    {
-        return EvaluateRules(_config.McpTools, toolName);
-    }
+    public PermissionResult EvaluateMcpTool(string toolName) =>
+        Restricted(EvaluateRules(_config.McpTools, toolName), set => set.EvaluateMcpTool(toolName));
 
     /// <inheritdoc />
-    public PermissionResult EvaluateTool(string toolName)
+    public PermissionResult EvaluateTool(string toolName) =>
+        Restricted(ToolByOwnRules(toolName), set => set.EvaluateTool(toolName));
+
+    private PermissionResult ToolByOwnRules(string toolName)
     {
         var result = EvaluateRules(_config.Tools, toolName);
 
@@ -533,12 +596,17 @@ public class PermissionEvaluator : IPermissionEvaluator
             "external_directory" or "directory" => EvaluateExternalDirectory(target),
             "mcp" or "mcp_tool" => EvaluateMcpTool(target),
             "tool" or "function" => EvaluateTool(target),
-            _ => new PermissionResult { Action = _config.DefaultAction, Reason = "Unknown permission type" }
+            _ => Restricted(
+                new PermissionResult { Action = _config.DefaultAction, Reason = "Unknown permission type" },
+                set => set.Evaluate(permissionType, target))
         };
     }
 
     /// <inheritdoc />
-    public bool DeniesEvery(string permissionType) => permissionType.ToLowerInvariant() switch
+    public bool DeniesEvery(string permissionType) =>
+        OwnRulesDenyEvery(permissionType) || _restrictions.Any(set => set.DeniesEvery(permissionType));
+
+    private bool OwnRulesDenyEvery(string permissionType) => permissionType.ToLowerInvariant() switch
     {
         "read" => DeniesEveryPath(_config.Read),
         "edit" or "write" => DeniesEveryPath(_config.Edit),

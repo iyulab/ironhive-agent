@@ -855,6 +855,15 @@ tool never runs in Planning. This is a side-effect class, not a permission: `Too
 **AskBeforeDelete** — `true` (default): deleting a file the `Edit` rules allow still asks. `false`: the `Edit` rules
 decide deletes as they decide writes.
 
+**RestrictedBy** — a second, complete `PermissionConfig` every call has to pass as well (set in code; default `null`). Use it for
+rules from a source that may tighten but must not loosen yours, such as a repository's own permission file:
+`userRules.RestrictedBy = repositoryRules`. Each set judges the call on its own - its priorities, its `DefaultAction`, its
+`AskBeforeDelete` - and the stricter verdict holds, so an `allow` in the second set grants nothing, whatever its priority. A set
+that should only add a rule or two says `default_action: allow` (and `ask_before_delete: false`) for the rest; left out, its default is
+to ask. Its paths are judged against the first set's `WorkingDirectory`, and its `ReadOnlyTools` do not widen Planning mode.
+`ToolCallPolicy`, `ModeToolFilter`, `ToReadRules()` and `PermissionEvaluator` all follow it; an `IPermissionEvaluator` of your own that
+wraps another passes on its `Layers`.
+
 `AddIronHiveAgent()` reads a plain `PermissionConfig` registered in the container (not `IOptions<PermissionConfig>` —
 `services.Configure<PermissionConfig>(...)` has no effect); with none registered, `PermissionConfig.CreateDefault()` applies.
 To keep the defaults and add to them, register an edited copy:

@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using YamlDotNet.Serialization;
+
 namespace IronHive.Agent.Permissions;
 
 /// <summary>
@@ -77,6 +80,21 @@ public class PermissionConfig
     /// Default action when no rule matches.
     /// </summary>
     public PermissionAction DefaultAction { get; set; } = PermissionAction.Ask;
+
+    /// <summary>
+    /// A second, complete set of rules that every call has to pass as well, from a source that may tighten these rules and
+    /// must not loosen them (a repository's own permission file under a user's rules). <c>null</c> (the default): none.
+    /// </summary>
+    /// <remarks>
+    /// Each set judges a call on its own - its priorities, its default action and its <see cref="AskBeforeDelete"/> - and the
+    /// stricter verdict holds: <c>deny</c>, then <c>ask</c>, then <c>allow</c>. An allow in the second set therefore grants
+    /// nothing, and a default action it leaves at <c>Ask</c> asks about everything its rules do not allow. Its paths are
+    /// judged against this configuration's <see cref="WorkingDirectory"/>, and its <see cref="ReadOnlyTools"/> are not read.
+    /// It is set in code: a permission file cannot hold it, and <see cref="PermissionConfigLoader.SaveToJson"/> does not write it.
+    /// </remarks>
+    [JsonIgnore]
+    [YamlIgnore]
+    public PermissionConfig? RestrictedBy { get; set; }
 
     /// <summary>
     /// Creates a default permissive configuration for development.

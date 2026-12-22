@@ -57,6 +57,14 @@ public record PermissionResult
 public interface IPermissionEvaluator
 {
     /// <summary>
+    /// The complete sets of rules this evaluator answers from, each on its own: more than one when its configuration is
+    /// restricted by another (<see cref="PermissionConfig.RestrictedBy"/>). A caller that puts several questions about one
+    /// call, or looks at which rule matched, asks each set and keeps the strictest outcome - priorities of two sets do not
+    /// compare. An evaluator that wraps another passes its layers on, each wrapped. The default is this evaluator alone.
+    /// </summary>
+    IReadOnlyList<IPermissionEvaluator> Layers => [this];
+
+    /// <summary>
     /// Evaluates permission for a file read operation.
     /// </summary>
     /// <param name="filePath">Path to the file being read.</param>
@@ -111,8 +119,8 @@ public interface IPermissionEvaluator
 
     /// <summary>
     /// Whether <paramref name="toolName"/> only reads: one of the built-in read-only tools (read, list, glob, grep, the
-    /// advisor) or a tool the host declared in <see cref="PermissionConfig.ReadOnlyTools"/>. Planning mode permits exactly
-    /// these.
+    /// advisor) or a tool the host declared in <see cref="PermissionConfig.ReadOnlyTools"/> (not in the one it is
+    /// <see cref="PermissionConfig.RestrictedBy"/>). Planning mode permits exactly these.
     /// </summary>
     /// <param name="toolName">The tool's function name.</param>
     /// <returns><c>true</c> when a declared pattern matches the name.</returns>

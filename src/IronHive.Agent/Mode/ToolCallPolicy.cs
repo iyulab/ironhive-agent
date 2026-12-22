@@ -168,11 +168,33 @@ public sealed class ToolCallPolicy : IToolCallPolicy
         _isTrustedReadOnly = isTrustedReadOnly ?? throw new ArgumentNullException(nameof(isTrustedReadOnly));
     }
 
+    // One set of rules of an evaluator that answers from several.
+    private ToolCallPolicy(IPermissionEvaluator layer, ToolCallPolicy whole) : this(layer)
+    {
+        _isMcpTool = whole._isMcpTool;
+        _isTrustedReadOnly = whole._isTrustedReadOnly;
+    }
+
     /// <inheritdoc />
+    /// <remarks>
+    /// Where the rules are restricted by a second set (<see cref="PermissionConfig.RestrictedBy"/>), each set judges the call
+    /// from beginning to end and the strictest answer is given; when more than one asks, the question says every reason.
+    /// </remarks>
     public RiskAssessment Evaluate(string toolName, IDictionary<string, object?>? arguments)
     {
         ArgumentNullException.ThrowIfNull(toolName);
 
+        if (_evaluator.Layers is not { Count: > 1 } layers)
+        {
+            return EvaluateByOneSet(toolName, arguments);
+        }
+
+        RiskAssessment[] verdicts = [.. layers.Select(layer => new ToolCallPolicy(layer, this).EvaluateByOneSet(toolName, arguments))];
+        return SayingEveryReason(verdicts.Aggregate(Stricter), verdicts);
+    }
+
+    private RiskAssessment EvaluateByOneSet(string toolName, IDictionary<string, object?>? arguments)
+    {
         // A rule in the tools section that names a file tool or the shell and denies it ends the question: the path rules (or the
         // Bash rules) below only decide where a tool the host allows may go.
         if (BuiltInToolNames.HasOwnCategory(toolName) && DeniedByName(toolName) is { } denied)
@@ -206,6 +228,13 @@ public sealed class ToolCallPolicy : IToolCallPolicy
     {
         ArgumentNullException.ThrowIfNull(toolName);
 
+        return _evaluator.Layers is { Count: > 1 } layers
+            ? layers.Any(layer => new ToolCallPolicy(layer, this).OneSetRefusesEveryCall(toolName))
+            : OneSetRefusesEveryCall(toolName);
+    }
+
+    private bool OneSetRefusesEveryCall(string toolName)
+    {
         if (BuiltInToolNames.HasOwnCategory(toolName) && DeniedByName(toolName) is not null)
         {
             return true;
@@ -219,7 +248,7 @@ public sealed class ToolCallPolicy : IToolCallPolicy
             "shell" or "execute_command" => _evaluator.DeniesEvery("bash"),
             // Judged by name, so one answer stands for every call (a directory tool's folder can only make it stricter)
             "glob_files" or "grep_files" or "list_directory" => AssessTool(toolName).Verdict == PermissionAction.Deny,
-            _ => Evaluate(toolName, null).Verdict == PermissionAction.Deny,
+            _ => EvaluateByOneSet(toolName, null).Verdict == PermissionAction.Deny,
         };
     }
 

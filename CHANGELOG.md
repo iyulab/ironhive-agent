@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
+## [Unreleased]
+
+### Added
+- **A set of permission rules can be restricted by a second one that can only tighten it: `PermissionConfig.RestrictedBy`.** Each set
+  judges a call on its own and the stricter verdict holds, so an `allow` in the second set grants nothing whatever its priority,
+  and its default action and `AskBeforeDelete` count too. It is for rules that come with a repository, under the rules of the
+  person who runs the agent. `ToolCallPolicy`, `ModeToolFilter`, `ToReadRules()` and `PermissionEvaluator` follow it. It is set in
+  code; a permission file that holds it is refused. `IPermissionEvaluator.Layers` lists the sets an evaluator answers from, with a
+  default implementation (the evaluator alone), so an evaluator of your own keeps compiling; one that wraps another passes its
+  layers on.
+
 ## [0.99.0] - 2026-12-20
 
 ### Added

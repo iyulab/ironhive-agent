@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
@@ -22,8 +23,26 @@ public static class PermissionConfigLoader
         ReadCommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true,
         // A misspelled key is an error, not a dropped rule list.
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { RefuseWhatIsSetInCode } }
     };
+
+    // [JsonIgnore] alone would skip the key without a word.
+    private static void RefuseWhatIsSetInCode(JsonTypeInfo type)
+    {
+        if (type.Type != typeof(PermissionConfig))
+        {
+            return;
+        }
+
+        for (var i = type.Properties.Count - 1; i >= 0; i--)
+        {
+            if (string.Equals(type.Properties[i].Name, nameof(PermissionConfig.RestrictedBy), StringComparison.OrdinalIgnoreCase))
+            {
+                type.Properties.RemoveAt(i);
+            }
+        }
+    }
 
     private static readonly JsonSerializerOptions JsonWriteOptions = new()
     {
