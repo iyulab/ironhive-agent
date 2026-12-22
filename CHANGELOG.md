@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
-## [Unreleased]
+## [0.100.0] - 2026-12-22
 
 ### Added
 - **A set of permission rules can be restricted by a second one that can only tighten it: `PermissionConfig.RestrictedBy`.** Each set
@@ -33,6 +33,7 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 
 ### Dependencies
 - **Security: `YamlDotNet` 18.1.1 -> 18.1.2.** A short YAML document could end the process with a stack overflow that no `catch` can stop (GHSA-r5w3-c3gf-w53h).
+- Re-pinned sibling package(s) `Ironbees.Autonomous` 0.33.2 -> 0.33.3, `Ironbees.Core` 0.33.2 -> 0.33.3, `IronHive.Abstractions` 0.86.0 -> 0.86.1, `IronHive.Extensions.AI` 0.86.0 -> 0.86.1, `IronProw.Core` 0.25.5 -> 0.25.6, `WebFlux` 0.32.0 -> 0.32.1.
 
 ## [0.99.0] - 2026-12-20
 
