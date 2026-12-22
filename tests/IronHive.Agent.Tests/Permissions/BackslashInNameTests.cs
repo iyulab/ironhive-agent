@@ -171,10 +171,10 @@ public sealed class BackslashInNameTests : IDisposable
         var tools = new ToolProvider(_root, new FileToolOptions { ReadRules = evaluator.ToReadRules() });
 
         // The positive control: without the read rules the search does find the file's line.
-        (await new ToolProvider(_root).GrepFiles("needle", "**/*", ".", TestContext.Current.CancellationToken))
+        (await new ToolProvider(_root).GrepFiles("needle", "**/*", ".", cancellationToken: TestContext.Current.CancellationToken))
             .Should().Contain("value-of-the-asked-file");
 
-        var result = await tools.GrepFiles("needle", "**/*", ".", TestContext.Current.CancellationToken);
+        var result = await tools.GrepFiles("needle", "**/*", ".", cancellationToken: TestContext.Current.CancellationToken);
 
         result.Should().Contain("needle public");
         result.Should().NotContain("value-of-the-asked-file");

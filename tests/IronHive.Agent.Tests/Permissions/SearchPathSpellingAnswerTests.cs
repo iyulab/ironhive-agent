@@ -69,7 +69,7 @@ public sealed class SearchPathSpellingAnswerTests : IDisposable
         string result;
         try
         {
-            result = await tools.GrepFiles(Needle, "**/*", path, TestContext.Current.CancellationToken);
+            result = await tools.GrepFiles(Needle, "**/*", path, cancellationToken: TestContext.Current.CancellationToken);
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
         {

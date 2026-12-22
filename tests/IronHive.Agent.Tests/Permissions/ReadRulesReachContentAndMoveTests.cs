@@ -61,7 +61,7 @@ public sealed class ReadRulesReachContentAndMoveTests : IDisposable
         new(_root, new FileToolOptions { ReadRules = new PermissionEvaluator(config).ToReadRules() });
 
     private static Task<string> Search(ToolProvider tools, string path = ".") =>
-        tools.GrepFiles(Needle, "**/*", path, TestContext.Current.CancellationToken);
+        tools.GrepFiles(Needle, "**/*", path, cancellationToken: TestContext.Current.CancellationToken);
 
     private static RiskAssessment Judge(PermissionConfig config, string tool, Dictionary<string, object?> arguments) =>
         new ToolCallPolicy(new PermissionEvaluator(config)).Evaluate(tool, arguments);
@@ -84,7 +84,7 @@ public sealed class ReadRulesReachContentAndMoveTests : IDisposable
     [Fact]
     public async Task A_search_that_matches_nothing_still_names_what_it_did_not_read()
     {
-        var found = await ToolsUnder(Default()).GrepFiles(Secret, "**/*", ".", TestContext.Current.CancellationToken);
+        var found = await ToolsUnder(Default()).GrepFiles(Secret, "**/*", ".", cancellationToken: TestContext.Current.CancellationToken);
 
         found.Should().StartWith("No matches found").And.Contain("not searched").And.Contain(".env");
     }
@@ -184,7 +184,7 @@ public sealed class ReadRulesReachContentAndMoveTests : IDisposable
         Write(_outside, "keys/id_key", $"{Needle} {Secret}");
         var tools = ToolsUnder(Default());
 
-        var found = await tools.GrepFiles(Needle, "../keys/*", Path.Combine(_outside, "logs"), TestContext.Current.CancellationToken);
+        var found = await tools.GrepFiles(Needle, "../keys/*", Path.Combine(_outside, "logs"), cancellationToken: TestContext.Current.CancellationToken);
 
         found.Should().NotContain(Secret, "only the logs folder was asked about").And.Contain("id_key");
     }
@@ -195,7 +195,7 @@ public sealed class ReadRulesReachContentAndMoveTests : IDisposable
         Write(_root, "src/a.env/x.txt", $"inside {Needle}");
 
         var found = await ToolsUnder(Default())
-            .GrepFiles(Needle, "../../.env", "src/a.env", TestContext.Current.CancellationToken);
+            .GrepFiles(Needle, "../../.env", "src/a.env", cancellationToken: TestContext.Current.CancellationToken);
 
         found.Should().NotContain(Secret);
     }

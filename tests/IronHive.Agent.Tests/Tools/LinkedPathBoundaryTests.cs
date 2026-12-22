@@ -99,7 +99,7 @@ public sealed class LinkedPathBoundaryTests : IDisposable
 
         var read = await confined.ReadFile("t/secret.txt", cancellationToken: token);
         var written = await confined.WriteFile("t/made.txt", "x", cancellationToken: token);
-        var searched = await confined.GrepFiles("needle", "*.txt", "t", token);
+        var searched = await confined.GrepFiles("needle", "*.txt", "t", cancellationToken: token);
 
         read.Should().Contain("outside the directories").And.NotContain("TOP-SECRET");
         written.Should().Contain("outside the directories");
@@ -126,7 +126,7 @@ public sealed class LinkedPathBoundaryTests : IDisposable
 
         var confined = new ToolProvider(_work, new FileToolOptions { AllowedRoots = ["."] });
 
-        var found = await confined.GrepFiles("needle", "**/*.txt", ".", TestContext.Current.CancellationToken);
+        var found = await confined.GrepFiles("needle", "**/*.txt", ".", cancellationToken: TestContext.Current.CancellationToken);
 
         found.Should().Contain("inside.txt").And.NotContain("TOP-SECRET");
         confined.GlobFiles("**/*.txt").Should().NotContain("linked.txt");
@@ -144,7 +144,7 @@ public sealed class LinkedPathBoundaryTests : IDisposable
             Assert.Skip("This account cannot create symbolic links to files.");
         }
 
-        var found = await new ToolProvider(_work).GrepFiles("needle", "**/*.txt", ".", TestContext.Current.CancellationToken);
+        var found = await new ToolProvider(_work).GrepFiles("needle", "**/*.txt", ".", cancellationToken: TestContext.Current.CancellationToken);
 
         found.Should().Contain("inside.txt").And.NotContain("TOP-SECRET")
             .And.Contain("a link leads out of the folder searched: src/linked.txt");
@@ -170,7 +170,7 @@ public sealed class LinkedPathBoundaryTests : IDisposable
         };
 
         var found = await new ToolProvider(_work, new FileToolOptions { ReadRules = rules })
-            .GrepFiles("needle", "**/*.txt", ".", TestContext.Current.CancellationToken);
+            .GrepFiles("needle", "**/*.txt", ".", cancellationToken: TestContext.Current.CancellationToken);
 
         found.Should().Contain("inside.txt").And.NotContain("TOP-SECRET").And.Contain("src/notes.txt");
     }
@@ -198,7 +198,7 @@ public sealed class LinkedPathBoundaryTests : IDisposable
         });
 
         var found = await new ToolProvider(_work, new FileToolOptions { ReadRules = evaluator.ToReadRules() })
-            .GrepFiles("needle", "**/*.txt", ".", TestContext.Current.CancellationToken);
+            .GrepFiles("needle", "**/*.txt", ".", cancellationToken: TestContext.Current.CancellationToken);
 
         found.Should().Contain("needle SHARED");
     }
@@ -210,7 +210,7 @@ public sealed class LinkedPathBoundaryTests : IDisposable
         File.WriteAllText(Path.Combine(_work, "top.txt"), "needle at the top");
         LinkDirectory(Path.Combine(_work, "linkdir"), Path.Combine(_work, "a", "b"));
 
-        var found = await new ToolProvider(_work).GrepFiles("needle", "../*.txt", "linkdir", TestContext.Current.CancellationToken);
+        var found = await new ToolProvider(_work).GrepFiles("needle", "../*.txt", "linkdir", cancellationToken: TestContext.Current.CancellationToken);
 
         found.Should().Contain("needle at the top").And.NotContain("a link leads out");
     }

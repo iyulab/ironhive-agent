@@ -119,7 +119,7 @@ public sealed class PathSpellingTests : IDisposable
         var tools = new ToolProvider(_root, new FileToolOptions { ReadRules = evaluator.ToReadRules() });
 
         var read = new ToolCallPolicy(evaluator).Evaluate("ReadFile", new Dictionary<string, object?> { ["path"] = "secrets::$INDEX_ALLOCATION/key.txt" });
-        var searched = await tools.GrepFiles(Secret, "**/*", "secrets::$INDEX_ALLOCATION", TestContext.Current.CancellationToken);
+        var searched = await tools.GrepFiles(Secret, "**/*", "secrets::$INDEX_ALLOCATION", cancellationToken: TestContext.Current.CancellationToken);
 
         read.Verdict.Should().Be(PermissionAction.Deny);
         searched.Should().Contain("not available").And.NotContain("key.txt:");

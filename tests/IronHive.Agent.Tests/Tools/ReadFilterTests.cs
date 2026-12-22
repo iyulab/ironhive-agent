@@ -55,8 +55,8 @@ public class ReadFilterTests : IDisposable
     [Fact]
     public async Task GrepFiles_from_the_root_does_not_search_a_hidden_folder()
     {
-        var open = await _unfiltered.GrepFiles(Needle, "**/*.txt", ".", TestContext.Current.CancellationToken);
-        var filtered = await _filtered.GrepFiles(Needle, "**/*.txt", ".", TestContext.Current.CancellationToken);
+        var open = await _unfiltered.GrepFiles(Needle, "**/*.txt", ".", cancellationToken: TestContext.Current.CancellationToken);
+        var filtered = await _filtered.GrepFiles(Needle, "**/*.txt", ".", cancellationToken: TestContext.Current.CancellationToken);
 
         open.Should().Contain("secret.txt", "without a filter the search walks into the folder");
         filtered.Should().NotContain("secret.txt").And.NotContain("deep.txt").And.NotContain("password");
@@ -100,7 +100,7 @@ public class ReadFilterTests : IDisposable
     [Fact]
     public async Task GrepFiles_and_GlobFiles_pointed_into_a_hidden_folder_return_nothing_from_it()
     {
-        var grep = await _filtered.GrepFiles(Needle, "*.txt", ".config-folder", TestContext.Current.CancellationToken);
+        var grep = await _filtered.GrepFiles(Needle, "*.txt", ".config-folder", cancellationToken: TestContext.Current.CancellationToken);
         var glob = _filtered.GlobFiles("**/*.txt", ".config-folder/nested");
 
         grep.Should().NotContain("secret.txt").And.NotContain("password");
@@ -110,9 +110,9 @@ public class ReadFilterTests : IDisposable
     [Fact]
     public async Task A_pattern_that_climbs_out_of_the_base_is_held_to_the_filter_too()
     {
-        var open = await _unfiltered.GrepFiles(Needle, "../**/*.txt", "src", TestContext.Current.CancellationToken);
+        var open = await _unfiltered.GrepFiles(Needle, "../**/*.txt", "src", cancellationToken: TestContext.Current.CancellationToken);
         var openGlob = _unfiltered.GlobFiles("../.config-folder/*.txt", "src");
-        var grep = await _filtered.GrepFiles(Needle, "../**/*.txt", "src", TestContext.Current.CancellationToken);
+        var grep = await _filtered.GrepFiles(Needle, "../**/*.txt", "src", cancellationToken: TestContext.Current.CancellationToken);
         var glob = _filtered.GlobFiles("../.config-folder/*.txt", "src");
 
         // Positive controls: without the filter the climbing patterns do reach the folder, so the absence below is the filter's work.
@@ -131,7 +131,7 @@ public class ReadFilterTests : IDisposable
             ReadRules = ReadRulesFor.Showing(path => !path.EndsWith(Path.DirectorySeparatorChar + ".config-folder" + Path.DirectorySeparatorChar, StringComparison.Ordinal)),
         });
 
-        var grep = await folderOnly.GrepFiles(Needle, "**/*.txt", ".", TestContext.Current.CancellationToken);
+        var grep = await folderOnly.GrepFiles(Needle, "**/*.txt", ".", cancellationToken: TestContext.Current.CancellationToken);
         var glob = folderOnly.GlobFiles("**/*.txt", ".");
 
         grep.Should().NotContain("secret.txt").And.NotContain("deep.txt").And.Contain("ok.txt");
@@ -165,7 +165,7 @@ public class ReadFilterTests : IDisposable
         var tools = new ToolProvider(_root, new FileToolOptions { ReadRules = evaluator.ToReadRules() });
 
         var listing = tools.ListDirectory(".", true);
-        var grep = await tools.GrepFiles(Needle, "**/*.txt", ".", TestContext.Current.CancellationToken);
+        var grep = await tools.GrepFiles(Needle, "**/*.txt", ".", cancellationToken: TestContext.Current.CancellationToken);
 
         listing.Should().NotContain("secret.txt").And.NotContain(".config-folder");
         grep.Should().NotContain("secret.txt").And.Contain("ok.txt");
@@ -203,7 +203,7 @@ public class ReadFilterTests : IDisposable
 
         var listing = tools.ListDirectory(".", true);
         var glob = tools.GlobFiles("**/*", ".");
-        var grep = await tools.GrepFiles(Needle, "**/*", ".", TestContext.Current.CancellationToken);
+        var grep = await tools.GrepFiles(Needle, "**/*", ".", cancellationToken: TestContext.Current.CancellationToken);
 
         listing.Should().NotContain("is not available").And.Contain("src").And.Contain("ok.txt").And.NotContain("notes.md");
         glob.Should().Contain("ok.txt").And.Contain("top.txt").And.NotContain("notes.md");

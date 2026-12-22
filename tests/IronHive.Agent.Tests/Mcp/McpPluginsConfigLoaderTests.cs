@@ -6,6 +6,24 @@ namespace IronHive.Agent.Tests.Mcp;
 
 public class McpPluginsConfigLoaderTests
 {
+    [Theory]
+    [InlineData("? &a [*a]\n: 1\n")]
+    [InlineData("&a {? *a : 1}\n")]
+    public void A_yaml_file_that_holds_itself_as_a_key_is_an_error_the_host_can_catch(string yaml)
+    {
+        // YamlDotNet before 18.1.2 ended the process here with a stack overflow (GHSA-r5w3-c3gf-w53h).
+        var file = Path.Combine(Path.GetTempPath(), $"plugins-{Guid.NewGuid():N}.yaml");
+        File.WriteAllText(file, yaml);
+        try
+        {
+            Assert.ThrowsAny<Exception>(() => McpPluginsConfigLoader.LoadFromFile(file));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
     [Fact]
     public void A_pasted_mcpServers_snippet_reads_as_it_is()
     {

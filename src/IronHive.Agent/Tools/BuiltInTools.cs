@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using IronHive.Agent.Invocation;
 using IronHive.Agent.Permissions;
 using Microsoft.Extensions.AI;
@@ -132,7 +133,11 @@ public class ToolProvider
     /// <param name="startLine">Optional 1-based line number to start reading from.</param>
     /// <param name="lineCount">Optional number of lines to read. If not specified, reads entire file.</param>
     /// <param name="cancellationToken">Stops the operation; bound from the tool invocation, not exposed to the model.</param>
-    [Description("Read the content of a file. Returns the file content as text.")]
+    /// <remarks>
+    /// A text file over 1 MB is read in parts: the lines asked for, or the first ones, up to 50,000 characters. A result that
+    /// stops before the end of what was asked says at which line to go on.
+    /// </remarks>
+    [Description("Read the content of a file. Returns the file content as text. A file over 1 MB comes in parts; the result says which line to go on from.")]
     public async Task<string> ReadFile(
         [Description("Path to the file to read (relative to working directory or absolute)")] string path,
         [Description("Line number to start reading from (1-based, optional)")] int? startLine = null,
@@ -149,10 +154,9 @@ public class ToolProvider
             throw new FileNotFoundException($"File not found: {path}", path);
         }
 
-        var fileInfo = new FileInfo(fullPath);
-        if (fileInfo.Length > MaxFileSize)
+        if (LengthOf(fullPath) > MaxFileSize)
         {
-            throw new InvalidOperationException($"File too large ({fileInfo.Length / 1024}KB). Maximum size is {MaxFileSize / 1024}KB.");
+            return await ReadPartOfLargeFileAsync(fullPath, path, Math.Max(1, startLine ?? 1), lineCount, cancellationToken);
         }
 
         if (startLine.HasValue || lineCount.HasValue)
@@ -165,6 +169,115 @@ public class ToolProvider
         }
 
         return await File.ReadAllTextAsync(fullPath, cancellationToken);
+    }
+
+    // Asked of the opened file: FileInfo answers for the link itself when the path is one.
+    private static long LengthOf(string fullPath)
+    {
+        using var handle = File.OpenHandle(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        return RandomAccess.GetLength(handle);
+    }
+
+    // Never holds the file, nor one line of it: a line can be as long as the file.
+    private static async Task<string> ReadPartOfLargeFileAsync(
+        string fullPath, string path, int startLine, int? lineCount, CancellationToken cancellationToken)
+    {
+        await using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
+            bufferSize: 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (await LooksBinaryAsync(stream, cancellationToken))
+        {
+            throw new InvalidOperationException($"Not a text file ({stream.Length / 1024}KB): {path}");
+        }
+
+        if (lineCount <= 0)
+        {
+            return string.Empty;
+        }
+
+        stream.Position = 0;
+        using var reader = new StreamReader(stream);
+        var text = new StringBuilder();
+        var buffer = new char[16 * 1024];
+        var lastLine = lineCount is { } count ? startLine + (long)count - 1 : long.MaxValue;
+        var line = 1L;
+        var afterCarriageReturn = false;
+        var lineHasText = false;
+        var cut = false; // the current line, or the one before it when full, filled the part alone
+        var full = false; // the part is complete; whether to say "go on" depends on there being one more character
+        int read;
+
+        string CutNote() => $"{Environment.NewLine}... (line {startLine} is longer than {MaxOutputLength} characters and is cut here";
+
+        while ((read = await reader.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            for (var i = 0; i < read; i++)
+            {
+                var c = buffer[i];
+                if (c == '\n' && afterCarriageReturn)
+                {
+                    afterCarriageReturn = false;
+                    continue;
+                }
+
+                if (full)
+                {
+                    return text.Append(cut
+                        ? string.Create(CultureInfo.InvariantCulture, $"{CutNote()}; the next line is {line})")
+                        : string.Create(CultureInfo.InvariantCulture,
+                            $"... (lines {startLine}-{line - 1}; the file goes on - continue with startLine={line})")).ToString();
+                }
+
+                afterCarriageReturn = c == '\r';
+                if (c is '\n' or '\r')
+                {
+                    if (line == lastLine)
+                    {
+                        return cut ? text.Append(CutNote()).Append(')').ToString() : text.ToString();
+                    }
+
+                    if (line >= startLine && !cut)
+                    {
+                        text.Append(Environment.NewLine);
+                    }
+
+                    line++;
+                    lineHasText = false;
+                    full = text.Length >= MaxOutputLength;
+                    continue;
+                }
+
+                lineHasText = true;
+                if (line < startLine || cut)
+                {
+                    continue;
+                }
+
+                if (text.Length >= MaxOutputLength)
+                {
+                    // Whole lines, so that the next part starts where this one ends - unless this line alone fills the part.
+                    if (line == startLine)
+                    {
+                        cut = true;
+                        continue;
+                    }
+
+                    var lineStart = text.ToString().LastIndexOf(Environment.NewLine, StringComparison.Ordinal);
+                    text.Length = lineStart + Environment.NewLine.Length;
+                    return text.Append(CultureInfo.InvariantCulture,
+                        $"... (lines {startLine}-{line - 1}; the file goes on - continue with startLine={line})").ToString();
+                }
+
+                text.Append(c);
+            }
+        }
+
+        if (cut)
+        {
+            return text.Append(CutNote()).Append("; it is the last line)").ToString();
+        }
+
+        var lines = lineHasText ? line : line - 1;
+        return startLine > lines ? $"(no line {startLine}: the file has {lines} lines)" : text.ToString();
     }
 
     /// <summary>
@@ -560,15 +673,22 @@ public class ToolProvider
     /// <summary>
     /// Searches for text patterns in files.
     /// </summary>
-    /// <param name="pattern">Text pattern or regex to search for.</param>
+    /// <param name="pattern">Regular expression to search each line for, ignoring case.</param>
     /// <param name="filePattern">Glob pattern for files to search in.</param>
     /// <param name="path">Base directory for the search.</param>
+    /// <param name="literal">Search for the pattern as plain text only.</param>
     /// <param name="cancellationToken">Stops the operation; bound from the tool invocation, not exposed to the model.</param>
-    [Description("Search for text patterns in files (like grep).")]
+    /// <remarks>
+    /// A line that holds the pattern as plain text is a match too, so <c>items[0]</c> finds <c>items[0]</c>. A pattern that is no
+    /// valid regular expression is searched for as plain text, and the result says so.
+    /// </remarks>
+    [Description("Search file contents line by line with a regular expression, ignoring case (e.g. 'error|timeout', '^import '). " +
+                 "Lines that contain the pattern as plain text match too.")]
     public async Task<string> GrepFiles(
-        [Description("Text pattern to search for")] string pattern,
+        [Description("Regular expression (.NET syntax) to search for")] string pattern,
         [Description("Glob pattern for files to search in (e.g., '**/*.cs')")] string filePattern,
         [Description("Base directory for the search (optional)")] string? path = null,
+        [Description("If true, search for the pattern as plain text only, not as a regular expression")] bool literal = false,
         CancellationToken cancellationToken = default)
     {
         if (!TryResolveDirectory(path ?? ".", out var basePath, out var refusal))
@@ -595,14 +715,17 @@ public class ToolProvider
             return $"No files found matching pattern: {filePattern}{linkNote}";
         }
 
+        var search = LinePattern.Create(pattern, literal);
+
         // Decided before anything is read: even "this file has a match" would be content of a file that is not to be read
         var (searchable, withheld, linkedOut) = SplitByContent(basePath, files);
         var unreadable = new List<string>();
         var binary = new List<string>();
         var filesRead = 0;
         var notLookedAt = 0;
+        var tooSlow = new List<string>();
         string Notes() =>
-            LimitNote(filesRead, notLookedAt) + NotSearchedNote(withheld) + LinkedOutNote(linkedOut) + BinaryNote(binary)
+            search.Note + TooSlowNote(tooSlow) + LimitNote(filesRead, notLookedAt) + NotSearchedNote(withheld) + LinkedOutNote(linkedOut) + BinaryNote(binary)
             + UnreadableNote(unreadable) + linkNote;
 
         var sb = new StringBuilder();
@@ -643,7 +766,22 @@ public class ToolProvider
                 while (await reader.ReadLineAsync(cancellationToken) is { } line)
                 {
                     lineNumber++;
-                    if (line.Contains(pattern, StringComparison.OrdinalIgnoreCase))
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (search.IsMatch(line) is not { } matches)
+                    {
+                        if (search.IsOutOfTime)
+                        {
+                            // What was found so far is still an answer, but not a whole one.
+                            sb.Append(CultureInfo.InvariantCulture,
+                                $"\n... (stopped in {file.Path}, line {lineNumber}: the pattern takes too long to match; {searchable.Count - index} files were not searched to the end. Use a simpler pattern or literal=true)");
+                            return $"Found {matchCount} matches in {fileCount} files before the search was stopped:\n{sb}{Notes()}";
+                        }
+
+                        tooSlow.Add($"{file.Path}:{lineNumber}");
+                        continue;
+                    }
+
+                    if (matches)
                     {
                         if (!fileHasMatch)
                         {
@@ -692,18 +830,32 @@ public class ToolProvider
         [Description("Timeout in milliseconds (default: 30000)")] int timeoutMs = DefaultCommandTimeout,
         CancellationToken cancellationToken = default)
     {
+        // Before the command starts: refused later, it would go on running with nobody waiting for it.
+        ArgumentOutOfRangeException.ThrowIfLessThan(timeoutMs, Timeout.Infinite);
+
         var isWindows = OperatingSystem.IsWindows();
         var processInfo = new ProcessStartInfo
         {
             // The system folder's shell, not whichever cmd.exe the current folder holds.
             FileName = isWindows ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : "/bin/bash",
-            Arguments = isWindows ? $"/c {command}" : $"-c \"{command.Replace("\"", "\\\"")}\"",
             WorkingDirectory = _workingDirectory,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true
         };
+
+        if (isWindows)
+        {
+            // cmd.exe reads the rest of its command line itself, quotes included.
+            processInfo.Arguments = $"/c {command}";
+        }
+        else
+        {
+            // One argument, handed over as it is: putting it in a quoted string would close the quotes at a \" of the command's own.
+            processInfo.ArgumentList.Add("-c");
+            processInfo.ArgumentList.Add(command);
+        }
 
         // The child starts from a copy of this process's environment; what the host keeps for itself is taken out of it.
         foreach (var name in _removedEnvironmentVariables.Concat(
@@ -1073,6 +1225,10 @@ public class ToolProvider
         var utf32 = start.StartsWith((ReadOnlySpan<byte>)[0x00, 0x00, 0xFE, 0xFF]);
         return !utf16 && !utf32 && start.Contains((byte)0);
     }
+
+    private static string TooSlowNote(List<string> lines) => lines.Count == 0
+        ? string.Empty
+        : $"\nNote: the pattern takes too long to match on {lines.Count} line(s), so whether they match is not known: {string.Join(", ", lines)}. Use a simpler pattern or literal=true.";
 
     private static string BinaryNote(List<string> binary) =>
         binary.Count == 0 ? string.Empty : $"\nNote: not searched, binary: {FewOf(binary)}.";

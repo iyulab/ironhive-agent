@@ -15,6 +15,25 @@ breaking changes, and each one is marked **Breaking** with a migration note.
   default implementation (the evaluator alone), so an evaluator of your own keeps compiling; one that wraps another passes its
   layers on.
 
+### Changed
+- **Breaking: `GrepFiles` searches with a regular expression.** `error|timeout` and `^import` used to be looked for as those
+  characters, and the answer was «No matches found». A line that holds the pattern as plain text still matches, so
+  `items[0]` finds `items[0]`; the new `literal` argument searches for the text only. A pattern that is not a valid expression is
+  searched for as text and the result says so. A line it takes too long on is named instead of being read as no match, and a
+  search that spends ten seconds matching stops and says where. Code that
+  calls `ToolProvider.GrepFiles` with a positional cancellation token names it now: `cancellationToken: token`.
+- **`ReadFile` reads a text file over 1 MB in parts instead of refusing it.** A range of lines comes back as asked; without one, the
+  first lines come back. A result stops at 50,000 characters and says which line to go on from. A binary file that large is
+  still refused.
+
+### Fixed
+- **On Linux and macOS the shell tool hands the command over as written.** A `\"` inside the command closed the quotes around it, so
+  `echo "a\"b"` reached the shell as something else.
+- **`ExecuteCommand` refuses a negative timeout before it starts the command.** It used to fail afterwards and leave the command running.
+
+### Dependencies
+- **Security: `YamlDotNet` 18.1.1 -> 18.1.2.** A short YAML document could end the process with a stack overflow that no `catch` can stop (GHSA-r5w3-c3gf-w53h).
+
 ## [0.99.0] - 2026-12-20
 
 ### Added

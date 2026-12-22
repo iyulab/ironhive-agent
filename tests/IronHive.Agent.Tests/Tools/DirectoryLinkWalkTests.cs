@@ -83,7 +83,7 @@ public class DirectoryLinkWalkTests : IDisposable
 
         var listing = _tools.ListDirectory(".", true);
         var globbed = _tools.GlobFiles("**/*.txt", ".");
-        var grepped = await _tools.GrepFiles(Needle, "**/*.txt", ".", TestContext.Current.CancellationToken);
+        var grepped = await _tools.GrepFiles(Needle, "**/*.txt", ".", cancellationToken: TestContext.Current.CancellationToken);
 
         listing.Should().Contain("directory link, not listed here");
         listing.Split('\n').Count(line => line.Contains("top.txt", StringComparison.Ordinal)).Should().Be(1);
@@ -346,7 +346,7 @@ public class DirectoryLinkWalkTests : IDisposable
     {
         Link(Path.Combine(_root, "src", "loop"), _root);
 
-        var found = await _tools.GrepFiles(Needle, "**/*.txt", ".", TestContext.Current.CancellationToken);
+        var found = await _tools.GrepFiles(Needle, "**/*.txt", ".", cancellationToken: TestContext.Current.CancellationToken);
 
         found.Should().Contain("top.txt").And.Contain("ok.txt").And.Contain("directory links were not entered: src/loop/");
         found.Split('\n').Count(line => line.Contains("top.txt:", StringComparison.Ordinal)).Should().Be(1);
@@ -357,7 +357,7 @@ public class DirectoryLinkWalkTests : IDisposable
     {
         Link(Path.Combine(_root, "linked-pkg"), _outside);
 
-        var found = await _tools.GrepFiles(Needle, "**/*.txt", ".", TestContext.Current.CancellationToken);
+        var found = await _tools.GrepFiles(Needle, "**/*.txt", ".", cancellationToken: TestContext.Current.CancellationToken);
 
         found.Should().Contain("top.txt").And.NotContain("linked.txt").And.Contain("directory links were not entered: linked-pkg/");
     }

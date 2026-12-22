@@ -31,7 +31,7 @@ public sealed class GrepSearchReachTests : IDisposable
     }
 
     private Task<string> Search() =>
-        new ToolProvider(_root).GrepFiles(Needle, "**/*.txt", ".", TestContext.Current.CancellationToken);
+        new ToolProvider(_root).GrepFiles(Needle, "**/*.txt", ".", cancellationToken: TestContext.Current.CancellationToken);
 
     [Fact]
     public async Task A_match_past_the_fiftieth_file_is_found()
