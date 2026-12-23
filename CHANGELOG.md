@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
-## [Unreleased]
+## [0.102.0] - 2026-12-23
 
 ### Added
 - **`AgentResponseChunk.RequestUsage`: what each model request of a streamed turn used, as soon as the provider says so.** A turn that is cancelled or fails has
