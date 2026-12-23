@@ -774,6 +774,31 @@ public class ToolInvocationPipelineTests
     }
 
     [Fact]
+    public async Task Ironbees_adapter_gives_the_model_the_text_of_a_result_that_is_a_list_of_content()
+    {
+        var mock = new MockChatClient()
+            .EnqueueToolCallResponse("Lookup", """{"query":"q"}""")
+            .EnqueueResponse("done");
+        AIContent[] found = [new TextContent("first"), new DataContent(new byte[] { 1, 2 }, "image/png"), new TextContent("second")];
+        var adapter = new ChatClientFrameworkAdapter(
+            _ => mock,
+            toolsFactory: () => [AIFunctionFactory.Create((string query) => found, new AIFunctionFactoryOptions
+            {
+                Name = "Lookup",
+                MarshalResult = (result, _, _) => ValueTask.FromResult(result),
+            })]);
+        var agent = await adapter.CreateAgentAsync(new AgentConfig
+        {
+            Name = "a", Description = "d", Version = "1.0.0", SystemPrompt = "s", Model = new ModelConfig { Deployment = "m" }
+        }, Ct);
+
+        await adapter.RunStructuredAsync(agent, "look", cancellationToken: Ct);
+
+        mock.ReceivedMessages[^1].SelectMany(m => m.Contents).OfType<FunctionResultContent>().Single()
+            .Result!.ToString().Should().Be("first\n[image image/png, 2 B]\nsecond");
+    }
+
+    [Fact]
     public async Task Ironbees_adapter_stream_ends_as_tool_terminated_and_later_calls_of_that_turn_do_not_run()
     {
         var probe = new Probe();

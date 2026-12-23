@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Ironbees.Core;
 using Ironbees.Core.Streaming;
+using IronHive.Agent.Context;
 using IronHive.Agent.Delegation;
 using IronHive.Agent.Invocation;
 using Microsoft.Extensions.AI;
@@ -470,7 +471,7 @@ public class ChatClientFrameworkAdapter : ILLMFrameworkAdapter
                     result = await _pipeline.InvokeAsync(context, cancellationToken);
                 }
 
-                toolResults.Add(new FunctionResultContent(functionCall.CallId, result?.ToString() ?? "null"));
+                toolResults.Add(new FunctionResultContent(functionCall.CallId, result is null ? "null" : ToolResultText.Of(result)));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

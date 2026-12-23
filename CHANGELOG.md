@@ -6,6 +6,10 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 
 ## [Unreleased]
 
+### Fixed
+- **A delegated agent reads the text of a tool result that is a list of content.** An MCP tool that answers with several parts, or with an image, was given to
+  the delegated model as the name of a .NET type; it now reads the text parts, with each image named, as the session's own agent does.
+
 ### Dependencies
 - Re-pinned sibling package(s) `TokenMeter` 0.20.0 -> 0.21.0.
 - Re-pinned sibling package(s) `IronHive.Abstractions` 0.86.1 -> 0.87.0, `IronHive.Extensions.AI` 0.86.1 -> 0.87.0.
