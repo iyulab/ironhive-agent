@@ -6,7 +6,7 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 
 ## [Unreleased]
 
-### Changed
+### Added
 - **`UnknownFieldPolicy.Accept` also takes the other liberties of skills written for Claude Code.** A `name` that is not the folder's or is missing, a missing
   `description` (the first line of the body stands in), `when_to_use` (added to the description) and a list in `allowed-tools` no longer keep the skill out. The
   default, `Reject`, still follows the specification.
