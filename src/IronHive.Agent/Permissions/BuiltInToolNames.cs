@@ -30,10 +30,15 @@ internal static class BuiltInToolNames
         "ask_user",
         // Reads only inside the folder of a skill the host itself offered.
         Skills.SkillsLoader.LoadToolName,
-        // Look at and stop a command the shell tool started, which the rules judged when it was started.
+        // Looks at a command the shell tool started, which the rules judged when it was started.
         Tools.ToolProvider.ReadCommandOutputName,
-        Tools.ToolProvider.StopCommandName,
     ];
+
+    /// <summary>
+    /// Built-in tools that need no approval although they are not read-only, so Planning mode does not permit them: stopping a
+    /// command reaches nothing but what the model itself started, under rules that judged it then.
+    /// </summary>
+    internal static readonly string[] AllowedNotReadOnly = [Tools.ToolProvider.StopCommandName];
 
     /// <summary>
     /// Name patterns of the built-in tools that only look, in both spellings the built-ins have shipped under. Delegation tools

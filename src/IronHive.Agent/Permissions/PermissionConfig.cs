@@ -160,5 +160,7 @@ public class PermissionConfig
     // The built-in tools that only look are allowed by name (read_file never reaches these rules: the path rules judge it).
     private static List<PermissionRule> ReadOnlyToolRules() =>
         [.. BuiltInToolNames.ReadOnlyPatterns.Select(pattern =>
-            new PermissionRule { Pattern = pattern, Action = PermissionAction.Allow, Priority = 0, Reason = "Read-only" })];
+            new PermissionRule { Pattern = pattern, Action = PermissionAction.Allow, Priority = 0, Reason = "Read-only" }),
+        .. BuiltInToolNames.AllowedNotReadOnly.Select(pattern =>
+            new PermissionRule { Pattern = pattern, Action = PermissionAction.Allow, Priority = 0, Reason = "Ends only a command the model started" })];
 }

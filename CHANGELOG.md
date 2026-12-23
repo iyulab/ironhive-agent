@@ -9,12 +9,27 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 ### Added
 - **`AgentResponseChunk.RequestUsage`: what each model request of a streamed turn used, as soon as the provider says so.** A turn that is cancelled or fails has
   no final chunk, so until now nothing told what it had spent. The final chunk's `Usage` is their sum: add up one or the other.
+- **The model can leave a command running: `ShellToolOptions.Background`.** Give the built-in tools a `BackgroundCommands` and `ExecuteCommand` takes
+  `background=true`: it answers at once with an id, and `ReadCommandOutput` and `StopCommand` read and stop the command. Dispose the holder when the run or
+  session ends; what still runs is stopped then, with the processes it started. Without a holder the tools are as before.
+- **`ReadFile` shows an image to a model that can see it: `FileToolOptions.ReadsImages`.** For a PNG, JPEG, GIF or WebP file, told by its content, the result
+  is the image. The host answers whether the provider and model in use take one; by default nothing is shown and the call says that the file is an image.
+- **`CompactionConfig.MakeRoomInsideTurn` (default on): a long turn no longer runs into a window that is known.** History was prepared once per turn, so a
+  single task of many tool calls filled the window and ended there. At 70% of the window older tool results are masked, then - if that is not enough - older
+  conversation is compacted; later rounds start from the shortened messages, so the prompt cache keeps working. Tool definitions count too. Needs
+  `UseToolRoundContext()` in the pipeline; a window that is only a guess is not acted on.
 - **`TokenUsage.CacheWriteInputTokens`, and `+` to add two usages.** Tokens written to the prompt cache are now part of the cost at their own rate; a session's
   estimated cost, and a budget in money, counted them as plain input, which is less than Anthropic charges.
 
 ### Changed
 - **Breaking: `TokenUsage.CachedInputTokens` is `long?`, null when the provider did not report it.** A provider that says nothing and one that reports no cache hit
   both read as 0. Migration: `usage.CachedInputTokens ?? 0`.
+- **`FileToolOptions` and `ShellToolOptions` are records**, so a host can take one and change a property with `with`.
+- **`ReadFile` refuses a binary file of any size.** Only one over 1 MB was refused; a smaller one came back as unreadable characters.
+
+### Fixed
+- **After a context overflow in the middle of a turn, the task is still in the retried request.** With a large system prompt or a large newest tool result, compaction
+  could replace the user's message with a note that earlier messages were left out.
 
 ## [0.101.0] - 2026-12-23
 

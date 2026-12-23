@@ -158,4 +158,14 @@ public sealed partial class BackgroundCommandTests : IDisposable
         Assert.Equal(PermissionAction.Allow, policy.Evaluate("ReadCommandOutput", new Dictionary<string, object?> { ["id"] = "cmd-1" }).Verdict);
         Assert.Equal(PermissionAction.Allow, policy.Evaluate("StopCommand", new Dictionary<string, object?> { ["id"] = "cmd-1" }).Verdict);
     }
+
+    [Fact]
+    public void Planning_PermitsReadingACommandsOutput_NotStoppingIt()
+    {
+        var filter = new ModeToolFilter(new PermissionEvaluator(PermissionConfig.CreateDefault()));
+
+        Assert.True(filter.IsToolPermitted("ReadCommandOutput", AgentMode.Planning));
+        Assert.False(filter.IsToolPermitted("StopCommand", AgentMode.Planning));
+        Assert.True(filter.IsToolPermitted("StopCommand", AgentMode.Working));
+    }
 }

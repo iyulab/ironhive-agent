@@ -1,3 +1,4 @@
+using IronHive.Abstractions.Exceptions;
 using IronHive.Agent.Context;
 using Microsoft.Extensions.AI;
 
@@ -125,6 +126,60 @@ public class MakeRoomInsideTurnTests
         var withTools = await RunTurn(Manager(), rounds: 9, options: new ChatOptions { Tools = tools });
 
         Assert.True(Manager().TokenCounter.CountTokens(withTools[^1]) < Manager().TokenCounter.CountTokens(bare[^1]));
+    }
+
+    public static TheoryData<string> Compactors => ["token", "anchored", "messages"];
+
+    [Theory]
+    [MemberData(nameof(Compactors))]
+    public async Task TheTask_IsNeverCompactedAway_HoweverLittleRoomIsLeft(string compactor)
+    {
+        var manager = ContextManager.ForModel("some-local-model-not-in-the-catalog", new CompactionConfig
+        {
+            MaxContextTokens = Window,
+            EnableObservationMasking = false,
+            UseAnchoredCompaction = compactor == "anchored",
+            UseTokenBasedCompaction = compactor == "token",
+        });
+        var model = new Recorder();
+        var client = new ToolRoundContextChatClient(model, manager);
+        // System prompt, tool definitions and the task take the whole target between them.
+        var options = new ChatOptions { Tools = [AIFunctionFactory.Create((string text) => text, "tool", Words(1_500))] };
+        var task = "do the task: " + Words(1_500);
+        List<ChatMessage> messages = [new(ChatRole.System, Words(2_000)), new(ChatRole.User, "an earlier question"), new(ChatRole.Assistant, "answered"), new(ChatRole.User, task)];
+        for (var i = 1; i <= 30; i++)
+        {
+            AddRound(messages, i);
+            await client.GetResponseAsync(messages, options, TestContext.Current.CancellationToken);
+        }
+
+        Assert.True(model.Requests[^1].Count < messages.Count);
+        Assert.All(model.Requests, r =>
+        {
+            var at = r.ToList().FindIndex(m => m.Role == ChatRole.User && m.Text == task);
+            Assert.True(at >= 0, "the task is gone");
+            Assert.Equal(ChatRole.Assistant, r[at + 1].Role);
+            Assert.Single(r, m => m.Text == task);
+            // The rounds fit beside the prompt, the tools and the task: 5,000 of 10,000 are fixed.
+            Assert.True(manager.TokenCounter.CountTokens(r) + 1_500 <= Window * 0.95, $"{manager.TokenCounter.CountTokens(r)} tokens");
+        });
+    }
+
+    [Fact]
+    public async Task AfterAnOverflow_TheTaskIsStillThere()
+    {
+        var manager = Manager(window: 100_000);
+        List<ChatMessage> messages = [new(ChatRole.System, Words(3_000)), new(ChatRole.User, "do the task")];
+        for (var i = 1; i <= 10; i++)
+        {
+            AddRound(messages, i, resultWords: 1_500);
+        }
+
+        var compacted = await manager.CompactAfterOverflowAsync(
+            messages, new ContextOverflowException("too long") { ContextWindow = 8_000 }, TestContext.Current.CancellationToken);
+
+        Assert.True(compacted.Count < messages.Count);
+        Assert.Contains(compacted, m => m.Role == ChatRole.User && m.Text == "do the task");
     }
 
     [Fact]

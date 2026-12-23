@@ -3,7 +3,7 @@ namespace IronHive.Agent.Tools;
 /// <summary>
 /// What a host decides about the built-in file tools: where they may reach, and what runs around a write.
 /// </summary>
-public sealed class FileToolOptions
+public sealed record FileToolOptions
 {
     /// <summary>
     /// The directories the file tools (<c>ReadFile</c>, <c>WriteFile</c>, <c>ListDirectory</c>,

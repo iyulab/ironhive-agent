@@ -211,8 +211,41 @@ public class ContextManager
             : overflow.RequestTokens is > 0 and var sent ? sent : _tokenCounter.CountTokens(messages);
         LearnContextWindow(window);
 
-        var result = await _historyCompactor.CompactAsync(messages, (int)(window * TargetRatio), cancellationToken);
-        return result.CompactedHistory;
+        return await CompactAroundTaskAsync(messages, (int)(window * TargetRatio), _ => _historyCompactor, cancellationToken);
+    }
+
+    /// <summary>
+    /// Compacts a request in the middle of a turn, keeping its latest user message - what the model is working on - word for word.
+    /// The compactors keep the newest messages, and after a few tool rounds the task is no longer one of them.
+    /// </summary>
+    private async Task<IReadOnlyList<ChatMessage>> CompactAroundTaskAsync(
+        IReadOnlyList<ChatMessage> messages, int targetTokens, Func<int, IHistoryCompactor> compactorFor, CancellationToken cancellationToken)
+    {
+        var at = messages.Count - 1;
+        while (at >= 0 && (messages[at].Role != ChatRole.User || IsInjected(messages[at])))
+        {
+            at--;
+        }
+
+        if (at < 0)
+        {
+            return (await compactorFor(targetTokens).CompactAsync(messages, targetTokens, cancellationToken)).CompactedHistory;
+        }
+
+        var task = messages[at];
+        var target = Math.Max(1, targetTokens - _tokenCounter.CountTokens([task]));
+        List<ChatMessage> rest = [.. messages.Where((_, i) => i != at)];
+        var compacted = (await compactorFor(target).CompactAsync(rest, target, cancellationToken)).CompactedHistory;
+
+        // Back in front of the first message that came after it; what replaced the others stands before both.
+        var after = messages.Skip(at + 1).ToHashSet<ChatMessage>(ReferenceEqualityComparer.Instance);
+        var index = 0;
+        while (index < compacted.Count && !after.Contains(compacted[index]))
+        {
+            index++;
+        }
+
+        return [.. compacted.Take(index), task, .. compacted.Skip(index)];
     }
 
     /// <summary>
@@ -229,10 +262,11 @@ public class ContextManager
     private const double RoomTarget = 0.50;
     private const double RoomResults = 0.35;
     private const double RoomRecent = 0.30;
+    private const double RoomRecentLeast = 0.10;
 
     // The compactor of the once-per-turn preparation keeps half the window and leaves alone what would free less than a quarter
-    // of it: between the two it has nothing to do at three quarters full, which is when room is needed. Null for a manager
-    // assembled by hand.
+    // of it: between the two it has nothing to do at three quarters full, which is when room is needed. This one takes
+    // how many of the newest tokens to leave alone. Null for a manager assembled by hand.
     internal Func<int, IHistoryCompactor>? RoomCompactor { get; init; }
 
     /// <summary>
@@ -267,7 +301,12 @@ public class ContextManager
         if (tokens > window * RoomEnough)
         {
             var target = Math.Max(1, (int)(window * RoomTarget) - fixedTokens);
-            shorter = (await (RoomCompactor?.Invoke(window) ?? _historyCompactor).CompactAsync(shorter, target, cancellationToken)).CompactedHistory;
+            var system = _tokenCounter.CountTokens([.. shorter.Where(m => m.Role == ChatRole.System)]);
+            shorter = await CompactAroundTaskAsync(shorter, target, RoomFor, cancellationToken);
+
+            // The newest messages get what the system prompt and the task leave of the target, within bounds.
+            IHistoryCompactor RoomFor(int left) => RoomCompactor?.Invoke(
+                Math.Clamp(left - system, (int)(window * RoomRecentLeast), (int)(window * RoomRecent))) ?? _historyCompactor;
             tokens = _tokenCounter.CountTokens(shorter) + fixedTokens;
         }
 
@@ -651,7 +690,7 @@ public class ContextManager
             RoomMaskingMinResultLength = config.EnableObservationMasking ? config.ObservationMaskingMinResultLength : null,
             TargetRatio = config.TargetRatio,
             RebuildForWindow = WindowSized,
-            RoomCompactor = window => CompactorFor(Math.Min(config.ProtectRecentTokens, (int)(window * RoomRecent)), pruneTokens: 0),
+            RoomCompactor = recent => CompactorFor(Math.Min(config.ProtectRecentTokens, recent), pruneTokens: 0),
         };
     }
 }

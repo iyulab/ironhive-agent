@@ -4,7 +4,7 @@ namespace IronHive.Agent.Tools;
 /// What a host decides about the built-in shell tool (<c>ExecuteCommand</c>): which of its own environment variables the
 /// commands the model runs may not see, and whether a command may be left running in the background.
 /// </summary>
-public sealed class ShellToolOptions
+public sealed record ShellToolOptions
 {
     /// <summary>
     /// Environment variables removed from every command's environment. Empty — the default — means a command inherits the

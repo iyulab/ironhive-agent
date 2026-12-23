@@ -567,12 +567,12 @@ public class PermissionEvaluator : IPermissionEvaluator
         // Deny, as for a trusted read-only MCP tool. The tools that look at files are not lifted: their path rules decide.
         if (result.MatchedRule is null
             && result.Action == PermissionAction.Ask
-            && BuiltInToolNames.PathFreeReadOnlyPatterns.Any(pattern => MatchesPattern(toolName, pattern)))
+            && BuiltInToolNames.PathFreeReadOnlyPatterns.Concat(BuiltInToolNames.AllowedNotReadOnly).Any(pattern => MatchesPattern(toolName, pattern)))
         {
             return new PermissionResult
             {
                 Action = PermissionAction.Allow,
-                Reason = "Built-in read-only tool"
+                Reason = "Built-in tool that needs no approval"
             };
         }
 
