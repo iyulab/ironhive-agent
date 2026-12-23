@@ -215,6 +215,86 @@ public class ContextManager
         return result.CompactedHistory;
     }
 
+    /// <summary>
+    /// Whether requests inside a turn are reduced near a known window (<see cref="CompactionConfig.MakeRoomInsideTurn"/>, which
+    /// <see cref="FromConfig"/> carries here). Default <c>false</c> for a manager assembled by hand.
+    /// </summary>
+    public bool MakeRoomInsideTurn { get; init; }
+
+    // Null: masking is off, so room is made by compaction alone.
+    internal int? RoomMaskingMinResultLength { get; init; }
+
+    private const double RoomTrigger = 0.70;
+    private const double RoomEnough = 0.60;
+    private const double RoomTarget = 0.50;
+    private const double RoomResults = 0.35;
+    private const double RoomRecent = 0.30;
+
+    // The compactor of the once-per-turn preparation keeps half the window and leaves alone what would free less than a quarter
+    // of it: between the two it has nothing to do at three quarters full, which is when room is needed. Null for a manager
+    // assembled by hand.
+    internal Func<int, IHistoryCompactor>? RoomCompactor { get; init; }
+
+    /// <summary>
+    /// A shorter form of a request that has come close to the window, or <c>null</c> when it has not (or when the window is only
+    /// a guess). <paramref name="fixedTokens"/> is what the request carries besides its messages. <paramref name="crowdedAt"/> is
+    /// the size an earlier attempt could not get below the trigger: the next one waits until a tenth of the window was added.
+    /// </summary>
+    internal async Task<(IReadOnlyList<ChatMessage> Messages, int? CrowdedAt)?> MakeRoomAsync(
+        IReadOnlyList<ChatMessage> messages, int fixedTokens, int? crowdedAt, CancellationToken cancellationToken)
+    {
+        if (!MakeRoomInsideTurn || _tokenCounter.IsContextWindowEstimated)
+        {
+            return null;
+        }
+
+        var window = _tokenCounter.MaxContextTokens;
+        var tokens = _tokenCounter.CountTokens(messages) + fixedTokens;
+        if (tokens <= window * RoomTrigger || (crowdedAt is { } before && tokens < before + (window / 10)))
+        {
+            return null;
+        }
+
+        var shorter = messages;
+        if (RoomMaskingMinResultLength is { } minimum)
+        {
+            shorter = new ToolResultMasker(
+                protectedTurns: int.MaxValue, minimum, (int)(window * RoomResults), new ContextTokenCounterAdapter(_tokenCounter))
+                .Mask(messages, _archive);
+            tokens = _tokenCounter.CountTokens(shorter) + fixedTokens;
+        }
+
+        if (tokens > window * RoomEnough)
+        {
+            var target = Math.Max(1, (int)(window * RoomTarget) - fixedTokens);
+            shorter = (await (RoomCompactor?.Invoke(window) ?? _historyCompactor).CompactAsync(shorter, target, cancellationToken)).CompactedHistory;
+            tokens = _tokenCounter.CountTokens(shorter) + fixedTokens;
+        }
+
+        return (shorter, tokens > window * RoomTrigger ? tokens : null);
+    }
+
+    /// <summary>What a request carries besides its messages: the instructions and the definitions of the tools it offers.</summary>
+    internal int CountFixedTokens(ChatOptions? options)
+    {
+        if (options is null)
+        {
+            return 0;
+        }
+
+        var total = _tokenCounter.CountTokens(options.Instructions ?? string.Empty);
+        foreach (var tool in options.Tools ?? [])
+        {
+            total += _tokenCounter.CountTokens(tool.Name) + _tokenCounter.CountTokens(tool.Description);
+            if (tool is AIFunctionDeclaration function)
+            {
+                total += _tokenCounter.CountTokens(function.JsonSchema.GetRawText());
+            }
+        }
+
+        return total;
+    }
+
     private bool NeedsCompaction(int currentTokens)
         => !DefersCompactionToOverflow && _compactionTrigger.ShouldCompact(currentTokens, _tokenCounter.MaxContextTokens);
 
@@ -526,25 +606,18 @@ public class ContextManager
         ArgumentNullException.ThrowIfNull(tokenCounter);
         ArgumentNullException.ThrowIfNull(config);
 
+        IHistoryCompactor CompactorFor(int protectTokens, int pruneTokens) =>
+            config.UseAnchoredCompaction ? new AnchoredHistoryCompactor(tokenCounter, config.WithProtect(protectTokens, pruneTokens), summarizer)
+            : config.UseTokenBasedCompaction ? new TokenBasedHistoryCompactor(tokenCounter, config.WithProtect(protectTokens, pruneTokens), summarizer)
+            : new HistoryCompactor(tokenCounter, summarizer);
+
         (ICompactionTrigger Trigger, IHistoryCompactor Compactor) WindowSized(int maxContextTokens)
         {
-            if (config.UseAnchoredCompaction)
-            {
-                var (effectiveProtect, effectivePrune) = ClampToContext(
-                    config.ProtectRecentTokens, config.MinimumPruneTokens, maxContextTokens);
-                return (new TokenBasedCompactionTrigger(effectiveProtect, effectivePrune),
-                    new AnchoredHistoryCompactor(tokenCounter, config.WithProtect(effectiveProtect, effectivePrune), summarizer));
-            }
-
-            if (config.UseTokenBasedCompaction)
-            {
-                var (effectiveProtect, effectivePrune) = ClampToContext(
-                    config.ProtectRecentTokens, config.MinimumPruneTokens, maxContextTokens);
-                return (new TokenBasedCompactionTrigger(effectiveProtect, effectivePrune),
-                    new TokenBasedHistoryCompactor(tokenCounter, config.WithProtect(effectiveProtect, effectivePrune), summarizer));
-            }
-
-            return (new ThresholdCompactionTrigger(config.ThresholdPercentage), new HistoryCompactor(tokenCounter, summarizer));
+            var (protect, prune) = ClampToContext(config.ProtectRecentTokens, config.MinimumPruneTokens, maxContextTokens);
+            return (config.UseAnchoredCompaction || config.UseTokenBasedCompaction
+                    ? new TokenBasedCompactionTrigger(protect, prune)
+                    : new ThresholdCompactionTrigger(config.ThresholdPercentage),
+                CompactorFor(protect, prune));
         }
 
         var (compactionTrigger, historyCompactor) = WindowSized(tokenCounter.MaxContextTokens);
@@ -574,8 +647,11 @@ public class ContextManager
             instructionContributors: instructionContributors)
         {
             CompactOnOverflow = config.CompactOnOverflow,
+            MakeRoomInsideTurn = config.MakeRoomInsideTurn,
+            RoomMaskingMinResultLength = config.EnableObservationMasking ? config.ObservationMaskingMinResultLength : null,
             TargetRatio = config.TargetRatio,
             RebuildForWindow = WindowSized,
+            RoomCompactor = window => CompactorFor(Math.Min(config.ProtectRecentTokens, (int)(window * RoomRecent)), pruneTokens: 0),
         };
     }
 }

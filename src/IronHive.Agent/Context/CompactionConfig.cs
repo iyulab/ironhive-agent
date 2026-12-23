@@ -165,6 +165,18 @@ public class CompactionConfig
     public bool CompactOnOverflow { get; set; } = true;
 
     /// <summary>
+    /// Make room inside a turn when a request comes close to a window that is known (<see cref="MaxContextTokens"/> is set, the
+    /// model is in the catalog, or the window was learned). History is prepared once per turn; the tool rounds that follow only
+    /// add to it, and one long run reached the window with nothing left to do about it. At 70% of the window - messages,
+    /// instructions and tool definitions counted - the older tool results are replaced with placeholders until the newest ones
+    /// fill 35% of it, and if that is not enough the older conversation is compacted to half the window (the summarizer, when one
+    /// is configured, is called for that). What is sent then stays the same for the turn's later rounds, so the provider's prompt
+    /// cache keeps working. Only the requests are reduced. Needs a <see cref="ToolRoundContextChatClient"/> in the pipeline.
+    /// Default: <c>true</c>.
+    /// </summary>
+    public bool MakeRoomInsideTurn { get; set; } = true;
+
+    /// <summary>
     /// A copy with the protected and minimum-prune token counts replaced — every other setting carried over (a member-wise
     /// copy, so a setting added later cannot be left out the way a hand-written copy lets it).
     /// </summary>

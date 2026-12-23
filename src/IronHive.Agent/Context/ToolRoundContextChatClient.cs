@@ -15,8 +15,12 @@ namespace IronHive.Agent.Context;
 /// reach. Placed <b>inside</b> function invocation, this client sees each of those calls, so a turn made of one user
 /// message and many tool rounds (reading a long document, walking a folder) is reduced on every round, not only before
 /// the first. With <see cref="CompactionConfig.ObservationMaskingProtectedTokens"/> set, results older than the budget are
-/// masked inside the turn. Only the request sent to the model is reduced; the history the caller keeps is unchanged. No LLM call
-/// is made here — summarizing compaction stays with the loop's once-per-turn preparation.
+/// masked inside the turn. Only the request sent to the model is reduced; the history the caller keeps is unchanged.
+/// </para>
+/// <para>
+/// With <see cref="Context.ContextManager.MakeRoomInsideTurn"/> on, a request that comes close to a known window is shortened before
+/// it is sent: older tool results masked, then - if that is not enough - older conversation compacted, which may call the
+/// summarizer. The turn's later rounds start from the shortened messages, so the prompt keeps its beginning.
 /// </para>
 /// <para>
 /// Two ways to give it its manager. Building the pipeline yourself: <c>.UseFunctionInvocation().UseToolRoundContext(cm)</c>.
@@ -30,16 +34,17 @@ namespace IronHive.Agent.Context;
 /// fails with <see cref="ContextOverflowException"/> is compacted once by the manager (a summarizing compaction, the one
 /// LLM call this client may cause), the window is learned from the error, and the call is retried once; a second overflow
 /// propagates. A streaming call is retried only if the failure came before its first update. The compacted prefix is
-/// reused for the turn's later tool rounds, which re-send the same messages plus the new ones, so one turn compacts once.
+/// reused for the turn's later tool rounds, which re-send the same messages plus the new ones, so one overflow compacts once.
 /// </para>
 /// </remarks>
 public sealed class ToolRoundContextChatClient : DelegatingChatClient
 {
     private ContextManager? _contextManager;
 
-    // The messages an overflow compaction replaced, and what replaced them. A later call whose messages start with the
-    // same instances (the next tool round of the turn) sends the replacement plus its new tail instead.
-    private (ChatMessage[] Original, IReadOnlyList<ChatMessage> Compacted)? _overflowCompaction;
+    // The messages a shortening replaced, and what replaced them. A later call whose messages start with the same instances
+    // (the next tool round of the turn) sends the replacement plus its new tail instead. CrowdedAt: the size a shortening for
+    // room could not get below its trigger, so that it is not tried again on every round.
+    private (ChatMessage[] Original, IReadOnlyList<ChatMessage> Shortened, int? CrowdedAt)? _shortened;
 
     /// <summary>Creates the client unbound: requests pass through unchanged until <see cref="Bind"/>.</summary>
     public ToolRoundContextChatClient(IChatClient innerClient)
@@ -85,7 +90,7 @@ public sealed class ToolRoundContextChatClient : DelegatingChatClient
     public override async Task<ChatResponse> GetResponseAsync(
         IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
-        var request = Prepare(messages, out var original);
+        var (request, original) = await PrepareAsync(messages, options, cancellationToken);
         try
         {
             return await base.GetResponseAsync(request, options, cancellationToken);
@@ -102,7 +107,7 @@ public sealed class ToolRoundContextChatClient : DelegatingChatClient
         IEnumerable<ChatMessage> messages, ChatOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        var request = Prepare(messages, out var original);
+        var (request, original) = await PrepareAsync(messages, options, cancellationToken);
         var updates = base.GetStreamingResponseAsync(request, options, cancellationToken).GetAsyncEnumerator(cancellationToken);
         try
         {
@@ -137,21 +142,32 @@ public sealed class ToolRoundContextChatClient : DelegatingChatClient
         }
     }
 
-    private IEnumerable<ChatMessage> Prepare(IEnumerable<ChatMessage> messages, out IReadOnlyList<ChatMessage> original)
+    private async ValueTask<(IReadOnlyList<ChatMessage> Request, IReadOnlyList<ChatMessage> Original)> PrepareAsync(
+        IEnumerable<ChatMessage> messages, ChatOptions? options, CancellationToken cancellationToken)
     {
-        var list = messages as IReadOnlyList<ChatMessage> ?? [.. messages];
-        original = list;
+        var original = messages as IReadOnlyList<ChatMessage> ?? [.. messages];
         if (_contextManager is not { } manager)
         {
-            return list;
+            return (original, original);
         }
 
-        if (_overflowCompaction is { } previous && StartsWith(list, previous.Original))
+        var list = original;
+        int? crowdedAt = null;
+        if (_shortened is { } previous && StartsWith(original, previous.Original))
         {
-            list = [.. previous.Compacted, .. list.Skip(previous.Original.Length)];
+            list = [.. previous.Shortened, .. original.Skip(previous.Original.Length)];
+            crowdedAt = previous.CrowdedAt;
         }
 
-        return manager.ReduceToolResults(list);
+        list = manager.ReduceToolResults(list);
+        if (manager.MakeRoomInsideTurn
+            && await manager.MakeRoomAsync(list, manager.CountFixedTokens(options), crowdedAt, cancellationToken) is { } room)
+        {
+            _shortened = ([.. original], room.Messages, room.CrowdedAt);
+            list = room.Messages;
+        }
+
+        return (list, original);
     }
 
     private async Task<IReadOnlyList<ChatMessage>> CompactAfterOverflowAsync(
@@ -160,7 +176,7 @@ public sealed class ToolRoundContextChatClient : DelegatingChatClient
     {
         var compacted = await _contextManager!.CompactAfterOverflowAsync(
             sent as IReadOnlyList<ChatMessage> ?? [.. sent], overflow, cancellationToken);
-        _overflowCompaction = ([.. original], compacted);
+        _shortened = ([.. original], compacted, null);
         return compacted;
     }
 
