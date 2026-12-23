@@ -738,7 +738,7 @@ sealed class TracingRetriever(IToolRetriever inner, ILogger log) : IToolRetrieve
 A server the model starts and then tests against, a watcher, a build it does not want to wait for:
 
 ```csharp
-using var background = new BackgroundCommands();       // stops what still runs when the session ends
+using var background = new BackgroundCommands();       // stops what still runs when the session ends, or the process exits
 var tools = BuiltInTools.GetAll("/work/project", options: null, new ShellToolOptions { Background = background });
 ```
 

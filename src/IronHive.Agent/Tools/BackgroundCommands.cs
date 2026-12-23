@@ -41,6 +41,12 @@ public sealed class BackgroundCommands : IDisposable
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_lastNumber == 0)
+            {
+                // Environment.Exit disposes nothing.
+                AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
+            }
+
             if (_entries.Values.Count(e => !e.HasEnded) >= MaxRunning)
             {
                 throw new InvalidOperationException(
@@ -93,9 +99,13 @@ public sealed class BackgroundCommands : IDisposable
             ? $"No background command '{id}': none was started."
             : $"No background command '{id}'. Known: {Names(_entries.Keys)}.", nameof(id));
 
+    private void OnProcessExit(object? sender, EventArgs e) => Dispose();
+
     private static string Names(IEnumerable<string> ids) => string.Join(", ", ids.OrderBy(id => id.Length).ThenBy(id => id, StringComparer.Ordinal));
 
-    /// <summary>Stops every command still running, with the processes it started, and waits a few seconds for them to be gone.</summary>
+    /// <summary>Stops every command still running, with the processes it started, and waits a few seconds for them to be gone. Also done when
+    /// the process exits without disposing (<see cref="Environment.Exit"/>); a signal that ends the process by itself does neither, so a host that wants the
+    /// commands gone then handles it.</summary>
     public void Dispose()
     {
         lock (_gate)
@@ -107,6 +117,8 @@ public sealed class BackgroundCommands : IDisposable
 
             _disposed = true;
         }
+
+        AppDomain.CurrentDomain.ProcessExit -= OnProcessExit;
 
         var running = _entries.Values.Where(e => !e.HasEnded).ToArray();
         foreach (var entry in running)
