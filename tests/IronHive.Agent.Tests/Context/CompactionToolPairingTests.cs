@@ -96,6 +96,37 @@ public class CompactionToolPairingTests
         }
     }
 
+    [Theory]
+    [MemberData(nameof(Compactors))]
+    public async Task Without_a_summarizer_every_compactor_notes_what_it_left_out_again_and_again(string kind)
+    {
+        // Small rounds: whole ones fill any budget to within a line of its end. The last target leaves nothing for older messages.
+        IReadOnlyList<ChatMessage> history = [new(ChatRole.System, "You are an agent."), new(ChatRole.User, "Do the list.")];
+        var counter = new ContextTokenCounter("test-model", 8_000);
+        CompactionConfig config = new() { ProtectRecentTokens = 100, MinimumPruneTokens = 0, UseAnchoredCompaction = kind == "anchored" };
+        IHistoryCompactor compactor = kind switch
+        {
+            "token-based" => new TokenBasedHistoryCompactor(counter, config),
+            "anchored" => new AnchoredHistoryCompactor(counter, config),
+            _ => new HistoryCompactor(counter),
+        };
+        var round = 0;
+        foreach (var target in new[] { 800, 800, 60 })
+        {
+            List<ChatMessage> grown = [.. history];
+            for (var i = 0; i < 20; i++)
+            {
+                round++;
+                grown.Add(new(ChatRole.Assistant, [new TextContent($"Step {round:00}."), new FunctionCallContent($"c{round}", "run", new Dictionary<string, object?> { ["n"] = round })]));
+                grown.Add(new(ChatRole.Tool, [new FunctionResultContent($"c{round}", string.Join(' ', Enumerable.Repeat("word", 25)))]));
+            }
+
+            history = (await compactor.CompactAsync(grown, target, Ct)).CompactedHistory;
+            var note = Assert.Single(history, m => m.Text.Contains("earlier messages omitted", StringComparison.Ordinal)).Text;
+            Assert.True(note.Split('\n').Length > 8, $"{target}: {note}");
+        }
+    }
+
     [Fact]
     public async Task Token_based_keeps_the_users_decisions_and_summarizes_what_it_leaves_out()
     {

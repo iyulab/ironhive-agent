@@ -61,7 +61,7 @@ public class TokenBasedHistoryCompactor : HistoryCompactorBase
 
     /// <summary>
     /// Keeps the important groups of the prunable region whole and replaces the rest with a summary (or, without a
-    /// summarizer, a marker naming how many messages were left out). Important: user messages — small, and the one
+    /// summarizer, a marker that says how many messages were left out and what was said and called in them). Important: user messages — small, and the one
     /// thing that cannot be fetched again — and the tool groups of <see cref="CompactionConfig.ProtectedToolOutputs"/>.
     /// When the important groups alone exceed the target, the oldest protected tool groups, then the oldest user
     /// messages, join the summary, so a compaction reaches its target instead of firing again on the next turn.
@@ -95,13 +95,13 @@ public class TokenBasedHistoryCompactor : HistoryCompactorBase
         var important = groups.Select(IsImportantGroup).ToArray();
 
         // Leave room for the summary of what is not kept.
-        var keepBudget = Math.Max(0, targetTokens - SummaryFloorTokens);
+        var keepBudget = Math.Max(0, targetTokens - Math.Clamp(targetTokens / 4, SummaryFloorTokens, SummaryRoomTokens));
         DemoteOldestUntilWithin(groups, important, keepBudget, IsToolGroup);
         DemoteOldestUntilWithin(groups, important, keepBudget, group => !IsToolGroup(group));
 
         var regular = groups.Where((_, g) => !important[g]).SelectMany(x => x).ToList();
         var importantTokens = KeptTokens(groups, important);
-        var summary = await SummarizeOrMarkAsync(regular, Math.Max(SummaryFloorTokens, targetTokens - importantTokens), cancellationToken);
+        var summary = await SummarizeOrMarkAsync(regular, Math.Max(SummaryLeastTokens, targetTokens - importantTokens), cancellationToken);
 
         var result = new List<ChatMessage>();
         result.AddRange(summary);
@@ -136,7 +136,7 @@ public class TokenBasedHistoryCompactor : HistoryCompactorBase
             }
         }
 
-        return [new ChatMessage(ChatRole.System, $"[{regular.Count} earlier messages omitted]")];
+        return [LeaveOut(regular, summaryTokens)];
     }
 
     private bool IsImportantGroup(List<ChatMessage> group)

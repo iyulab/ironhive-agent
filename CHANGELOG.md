@@ -26,6 +26,9 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 - **Breaking: `TokenUsage.CachedInputTokens` is `long?`, null when the provider did not report it.** A provider that says nothing and one that reports no cache hit
   both read as 0. Migration: `usage.CachedInputTokens ?? 0`.
 - **`FileToolOptions` and `ShellToolOptions` are records**, so a host can take one and change a property with `with`.
+- **Compaction without a summary model keeps what was said and called.** `[N earlier messages omitted]` was all that stood for them, so an agent working through
+  a list no longer knew what it had done and started over. Under that line there is now one line for each text and tool call, newest kept first; tool results are
+  not in it. Protected tool outputs give up to a quarter of the target for it, and for a model's summary.
 - **`ReadFile` refuses a binary file of any size.** Only one over 1 MB was refused; a smaller one came back as unreadable characters.
 
 ### Fixed

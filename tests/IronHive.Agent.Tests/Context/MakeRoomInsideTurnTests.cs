@@ -156,6 +156,40 @@ public class MakeRoomInsideTurnTests
         Assert.All(model.Requests, r => Assert.True(model.InputTokensOf(r) <= Window * 0.8, $"{model.InputTokensOf(r)} tokens"));
     }
 
+    [Theory]
+    [InlineData(40, 1_500, 0)]
+    [InlineData(12, 2_500, 3_000)] // the newest result alone is larger than what the instructions leave of compaction's target
+    public async Task CompactedWithoutASummarizer_TheModelStillReadsWhatItSaidAndCalled(int rounds, int resultWords, int instructionWords)
+    {
+        var options = new ChatOptions { Instructions = Words(instructionWords) };
+        var manager = Manager();
+        var model = new Recorder();
+        var client = new ToolRoundContextChatClient(model, manager);
+        List<ChatMessage> messages = [new(ChatRole.System, "You are an agent."), new(ChatRole.User, "do the task")];
+        for (var i = 1; i <= rounds; i++)
+        {
+            messages.Add(new ChatMessage(ChatRole.Assistant,
+            [
+                new TextContent($"Step {i - 1} is done.\nNext is {i}."),
+                new FunctionCallContent($"c{i}", "ReadFile", new Dictionary<string, object?> { ["path"] = $"part{i}.txt" }),
+            ]));
+            messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent($"c{i}", $"result {i}: " + Words(resultWords))]));
+            await client.GetResponseAsync(messages, options, TestContext.Current.CancellationToken);
+        }
+
+        var last = model.Requests[^1];
+        var note = Assert.Single(last, m => m.Text.Contains("earlier messages omitted", StringComparison.Ordinal)).Text;
+        var known = note + string.Concat(last.SelectMany(m => m.Contents.OfType<FunctionCallContent>()).Select(c => c.Arguments!["path"]));
+        Assert.All(Enumerable.Range(1, rounds), i => Assert.Contains($"part{i}.txt", known, StringComparison.Ordinal));
+        Assert.Contains("- assistant: Step 0 is done. Next is 1.", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("result 1:", note, StringComparison.Ordinal);
+        Assert.All(model.Requests, r => Assert.True(manager.TokenCounter.CountTokens(r) + instructionWords <= Window * 0.75));
+
+        // The count covers what earlier rounds had left out as well.
+        var omitted = int.Parse(note[1..note.IndexOf(' ', StringComparison.Ordinal)], System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(messages.Count, omitted + last.Count - 1);
+    }
+
     public static TheoryData<string> Compactors => ["token", "anchored", "messages"];
 
     [Theory]

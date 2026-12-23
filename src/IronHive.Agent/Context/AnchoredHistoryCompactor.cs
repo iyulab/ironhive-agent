@@ -467,6 +467,8 @@ public partial class AnchoredHistoryCompactor : HistoryCompactorBase
         // Add the newest groups of the rest while they fit, then keep everything in its original order
         var include = (bool[])keep.Clone();
         var used = 0;
+        var restTokens = groups.Where((_, g) => !keep[g]).Sum(group => TokenCounter.CountTokens(group));
+        var budget = restTokens <= restTargetTokens ? restTargetTokens : restTargetTokens - NoteRoom(restTargetTokens);
         for (var g = groups.Count - 1; g >= 0; g--)
         {
             if (include[g])
@@ -475,7 +477,7 @@ public partial class AnchoredHistoryCompactor : HistoryCompactorBase
             }
 
             var tokens = TokenCounter.CountTokens(groups[g]);
-            if (used + tokens > restTargetTokens)
+            if (used + tokens > budget)
             {
                 break;
             }
@@ -490,10 +492,10 @@ public partial class AnchoredHistoryCompactor : HistoryCompactorBase
             result.Add(new ChatMessage(ChatRole.System, stateBlock));
         }
 
-        var omitted = groups.Where((_, g) => !include[g]).Sum(group => group.Count);
-        if (omitted > 0)
+        List<ChatMessage> omitted = [.. groups.Where((_, g) => !include[g]).SelectMany(x => x)];
+        if (omitted.Count > 0)
         {
-            result.Add(new ChatMessage(ChatRole.System, $"[{omitted} earlier messages omitted]"));
+            result.Add(LeaveOut(omitted, Math.Max(SummaryLeastTokens, restTargetTokens - used)));
         }
 
         result.AddRange(groups.Where((_, g) => include[g]).SelectMany(x => x));

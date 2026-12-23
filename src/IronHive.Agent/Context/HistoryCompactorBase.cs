@@ -24,6 +24,9 @@ public abstract partial class HistoryCompactorBase : IHistoryCompactor
     private const int RenderedArgumentsChars = 300;
     private const int RenderedResultChars = 600;
 
+    // What stays of messages left out without a summary: how much of one message's text
+    private const int NotedTextChars = 300;
+
     private readonly IContextTokenCounter _tokenCounter;
     private readonly IChatClient? _summarizer;
 
@@ -130,7 +133,7 @@ public abstract partial class HistoryCompactorBase : IHistoryCompactor
             || text.StartsWith("[Earlier conversation omitted", StringComparison.Ordinal)
             || OmittedMarker().IsMatch(text));
 
-    [GeneratedRegex(@"^\[\d+ earlier messages omitted\]$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^\[(\d+) earlier messages omitted\](\n|$)", RegexOptions.CultureInvariant)]
     private static partial Regex OmittedMarker();
 
     /// <summary>
@@ -194,6 +197,8 @@ public abstract partial class HistoryCompactorBase : IHistoryCompactor
         return text.ToString();
     }
 
+    private static readonly JsonSerializerOptions OneLineJson = new(AIJsonUtilities.DefaultOptions) { WriteIndented = false };
+
     private static string Json(IDictionary<string, object?>? arguments)
     {
         if (arguments is null || arguments.Count == 0)
@@ -203,7 +208,7 @@ public abstract partial class HistoryCompactorBase : IHistoryCompactor
 
         try
         {
-            return JsonSerializer.Serialize(arguments, AIJsonUtilities.DefaultOptions);
+            return JsonSerializer.Serialize(arguments, OneLineJson);
         }
         catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or JsonException)
         {
@@ -230,6 +235,58 @@ public abstract partial class HistoryCompactorBase : IHistoryCompactor
     }
 
     /// <summary>
+    /// What stands for messages that are left out without a summary: how many, and - newest first in line for
+    /// <paramref name="tokens"/> - a line for each text and each tool call. Tool results are not in it. Without those lines a model
+    /// that works through a list no longer knows what it has done, and starts over.
+    /// </summary>
+    protected ChatMessage LeaveOut(IReadOnlyList<ChatMessage> messages, int tokens)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+
+        var count = 0;
+        var notes = new List<string>();
+        foreach (var message in messages)
+        {
+            if (message.Role == ChatRole.System && message.Text is { } earlier && OmittedMarker().Match(earlier) is { Success: true } marker)
+            {
+                count += int.Parse(marker.Groups[1].ValueSpan, CultureInfo.InvariantCulture);
+                notes.AddRange(earlier.Split('\n').Where(line => line.StartsWith("- ", StringComparison.Ordinal)));
+                continue;
+            }
+
+            count++;
+            if (message.Role != ChatRole.Tool && !string.IsNullOrWhiteSpace(message.Text))
+            {
+                notes.Add($"- {message.Role}: {OneLine(message.Text, NotedTextChars)}");
+            }
+
+            notes.AddRange(message.Contents.OfType<FunctionCallContent>()
+                .Select(call => $"- called {call.Name} {OneLine(Json(call.Arguments), RenderedArgumentsChars)}"));
+        }
+
+        const string Heading = "\nWhat was said and called in them, in order. It happened: what was noted from a result stands. The results themselves are no longer shown; call a tool again only for one that is still needed.";
+        var left = Math.Min(tokens, SummaryRoomTokens) - TokenCounter.CountTokens(Heading) - SummaryMarkerTokens;
+        var first = notes.Count;
+        while (first > 0 && (left -= TokenCounter.CountTokens(notes[first - 1]) + 1) >= 0)
+        {
+            first--;
+        }
+
+        var text = $"[{count.ToString(CultureInfo.InvariantCulture)} earlier messages omitted]";
+        return new ChatMessage(ChatRole.System, first == notes.Count ? text : $"{text}{Heading}\n{string.Join('\n', notes.Skip(first))}");
+    }
+
+    private const int SummaryMarkerTokens = 15;
+
+    /// <summary>What messages kept whole leave of <paramref name="targetTokens"/> for the note on those left out.</summary>
+    private protected static int NoteRoom(int targetTokens) => Math.Min(targetTokens / 4, SummaryRoomTokens);
+
+    private static string OneLine(string text, int max) => Cut(LineBreaks().Replace(text.Trim(), " "), max);
+
+    [GeneratedRegex(@"\s*[\r\n]+\s*", RegexOptions.CultureInvariant)]
+    private static partial Regex LineBreaks();
+
+    /// <summary>
     /// Truncates messages from the beginning to fit within target tokens.
     /// </summary>
     /// <param name="messages">Messages to truncate.</param>
@@ -239,18 +296,19 @@ public abstract partial class HistoryCompactorBase : IHistoryCompactor
     {
         if (targetTokens <= 0)
         {
-            return [new ChatMessage(ChatRole.System, "[Earlier conversation omitted due to context limits]")];
+            return [LeaveOut(messages, SummaryLeastTokens)];
         }
 
         var result = new List<ChatMessage>();
         var currentTokens = 0;
 
-        // Keep whole groups (a tool call with its results) from the end until we hit the target
+        // Keep whole groups (a tool call with its results) from the end until we hit the target, less room for the note on the others
+        var budget = TokenCounter.CountTokens(messages) <= targetTokens ? targetTokens : targetTokens - NoteRoom(targetTokens);
         var groups = GroupMessages(messages);
         for (var g = groups.Count - 1; g >= 0; g--)
         {
             var groupTokens = TokenCounter.CountTokens(groups[g]);
-            if (currentTokens + groupTokens > targetTokens)
+            if (currentTokens + groupTokens > budget)
             {
                 break;
             }
@@ -262,8 +320,7 @@ public abstract partial class HistoryCompactorBase : IHistoryCompactor
         // Add marker if we truncated
         if (result.Count < messages.Count)
         {
-            var omittedCount = messages.Count - result.Count;
-            result.Insert(0, new ChatMessage(ChatRole.System, $"[{omittedCount} earlier messages omitted]"));
+            result.Insert(0, LeaveOut([.. messages.Take(messages.Count - result.Count)], targetTokens - currentTokens));
         }
 
         return result;
@@ -382,6 +439,14 @@ public abstract partial class HistoryCompactorBase : IHistoryCompactor
 
     /// <summary>Smallest budget a summary of the left-out messages is given.</summary>
     protected const int SummaryFloorTokens = 100;
+
+    /// <summary>The most kept messages give up for the summary of the others: a quarter of the target, up to this.</summary>
+    private protected const int SummaryRoomTokens = 2_000;
+
+    /// <summary>
+    /// What a summary or note gets even when the newest messages leave nothing of the target: a twentieth of the window, up to 500.
+    /// </summary>
+    private protected int SummaryLeastTokens => Math.Clamp(TokenCounter.MaxContextTokens / 20, SummaryFloorTokens, 500);
 
     /// <summary>
     /// Whether <paramref name="group"/> is a single user message — small, and the one thing in a history that cannot be

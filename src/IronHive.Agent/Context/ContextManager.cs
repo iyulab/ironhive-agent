@@ -263,6 +263,7 @@ public class ContextManager
     private const double RoomResults = 0.35;
     private const double RoomRecent = 0.30;
     private const double RoomRecentLeast = 0.10;
+    private const double RoomNote = 0.25;
 
     // The compactor of the once-per-turn preparation keeps half the window and leaves alone what would free less than a quarter
     // of it: between the two it has nothing to do at three quarters full, which is when room is needed. This one takes
@@ -305,9 +306,10 @@ public class ContextManager
             var system = _tokenCounter.CountTokens([.. shorter.Where(m => m.Role == ChatRole.System)]);
             shorter = await CompactAroundTaskAsync(shorter, target, RoomFor, cancellationToken);
 
-            // The newest messages get what the system prompt and the task leave of the target, within bounds.
+            // The newest messages get what the system prompt and the task leave of the target, within bounds; a part of it is for
+            // the summary or note that stands for the others.
             IHistoryCompactor RoomFor(int left) => RoomCompactor?.Invoke(
-                Math.Clamp(left - system, (int)(window * RoomRecentLeast), (int)(window * RoomRecent))) ?? _historyCompactor;
+                Math.Clamp((int)((left - system) * (1 - RoomNote)), (int)(window * RoomRecentLeast), (int)(window * RoomRecent))) ?? _historyCompactor;
             tokens = _tokenCounter.CountTokens(shorter) + fixedTokens;
         }
 

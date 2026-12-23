@@ -748,7 +748,7 @@ public class AnchoredHistoryCompactorTests
 
         var users = result.CompactedHistory.Where(m => m.Role == ChatRole.User).Select(m => m.Text).ToList();
         Assert.Equal(history.Where(m => m.Role == ChatRole.User).Select(m => m.Text), users);
-        Assert.Contains(result.CompactedHistory, m => m.Text?.EndsWith("earlier messages omitted]", StringComparison.Ordinal) == true);
+        Assert.Contains(result.CompactedHistory, m => m.Text?.Contains("earlier messages omitted]", StringComparison.Ordinal) == true);
         Assert.Equal("Now write config.json with the settings.", result.CompactedHistory[^1].Text);
     }
 
