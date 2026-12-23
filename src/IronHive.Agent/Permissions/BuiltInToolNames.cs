@@ -28,6 +28,8 @@ internal static class BuiltInToolNames
         "retrieve_tool_result",
         "propose_for_approval",
         "ask_user",
+        // Reads only inside the folder of a skill the host itself offered.
+        Skills.SkillsLoader.LoadToolName,
     ];
 
     /// <summary>

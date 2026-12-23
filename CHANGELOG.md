@@ -6,7 +6,15 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 
 ## [Unreleased]
 
+### Changed
+- **`UnknownFieldPolicy.Accept` also takes the other liberties of skills written for Claude Code.** A `name` that is not the folder's or is missing, a missing
+  `description` (the first line of the body stands in), `when_to_use` (added to the description) and a list in `allowed-tools` no longer keep the skill out. The
+  default, `Reject`, still follows the specification.
+
 ### Fixed
+- **`load_skill` runs without an approval, and in planning.** The tool reads only inside the folder of a skill the host itself offered, but no rule spoke for
+  it, so each use was asked about - and refused where nobody can answer, which left the skills of an unattended run unread. A rule of your own for
+  `load_skill` still decides.
 - **A delegated agent reads the text of a tool result that is a list of content.** An MCP tool that answers with several parts, or with an image, was given to
   the delegated model as the name of a .NET type; it now reads the text parts, with each image named, as the session's own agent does.
 

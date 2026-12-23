@@ -18,6 +18,9 @@ public static partial class SkillDiscovery
     private static readonly HashSet<string> AllowedFields =
         new(StringComparer.Ordinal) { "name", "description", "license", "allowed-tools", "metadata", "compatibility" };
 
+    /// <summary>Where Claude Code cuts a description.</summary>
+    private const int ForeignDescriptionLength = 1536;
+
     private static readonly IDeserializer Yaml = new DeserializerBuilder().Build();
 
     /// <summary>Roots in, skills and diagnostics out. Nothing here throws for what it finds on disk.</summary>
@@ -137,7 +140,7 @@ public static partial class SkillDiscovery
             return null;
         }
 
-        if (!TrySplitFrontmatter(content, out var yaml, out _))
+        if (!TrySplitFrontmatter(content, out var yaml, out var body))
         {
             diagnostics.Add(new(SkillDiagnosticCode.InvalidFrontmatter, skillFile,
                 "SKILL.md must start with YAML frontmatter: a '---' line, the fields, and a closing '---' line."));
@@ -179,10 +182,17 @@ public static partial class SkillDiscovery
                 return null;
             }
 
-            foreach (var key in unexpected)
-            {
-                fields.Remove(key);
-            }
+        }
+
+        var foreign = unknownFields == UnknownFieldPolicy.Accept;
+        if (foreign)
+        {
+            ReadAsItsClientDoes(fields, dir, body);
+        }
+
+        foreach (var key in unexpected)
+        {
+            fields.Remove(key);
         }
 
         var before = diagnostics.Count;
@@ -197,14 +207,14 @@ public static partial class SkillDiscovery
             diagnostics.Add(new(SkillDiagnosticCode.InvalidName, skillFile,
                 $"Name '{name}' must be 1-64 characters of a-z, 0-9 and single hyphens, not starting or ending with a hyphen."));
         }
-        else if (name.Normalize(NormalizationForm.FormKC) != Path.GetFileName(dir).Normalize(NormalizationForm.FormKC))
+        else if (!foreign && name.Normalize(NormalizationForm.FormKC) != Path.GetFileName(dir).Normalize(NormalizationForm.FormKC))
         {
             diagnostics.Add(new(SkillDiagnosticCode.NameDoesNotMatchDirectory, skillFile,
                 $"Directory name '{Path.GetFileName(dir)}' must match skill name '{name}'."));
         }
 
         var description = Scalar(fields, "description", skillFile, diagnostics);
-        if (description is null || description.Length > 1024)
+        if (description is null || description.Length > (foreign ? ForeignDescriptionLength : 1024))
         {
             diagnostics.Add(new(SkillDiagnosticCode.MissingDescription, skillFile,
                 "Frontmatter needs a 'description' of 1 to 1024 characters."));
@@ -253,6 +263,32 @@ public static partial class SkillDiscovery
             SkillFilePath = skillFile,
             Root = root
         };
+    }
+
+    // What Claude Code makes of a frontmatter the specification refuses.
+    private static void ReadAsItsClientDoes(Dictionary<string, object?> fields, string dir, string body)
+    {
+        if (fields.GetValueOrDefault("name") is null or "")
+        {
+            fields["name"] = Path.GetFileName(dir);
+        }
+
+        if (fields.GetValueOrDefault("description") is null or "")
+        {
+            fields["description"] = body.Split('\n').Select(line => line.TrimStart('#', ' ').TrimEnd()).FirstOrDefault(line => line.Length > 0);
+        }
+
+        if (fields["description"] is string description)
+        {
+            var whole = fields.GetValueOrDefault("when_to_use") is string { Length: > 0 } when ? $"{description} {when}" : description;
+            fields["description"] = whole.Length <= ForeignDescriptionLength ? whole
+                : whole[..(char.IsHighSurrogate(whole[ForeignDescriptionLength - 1]) ? ForeignDescriptionLength - 1 : ForeignDescriptionLength)];
+        }
+
+        if (fields.GetValueOrDefault("allowed-tools") is List<object> tools)
+        {
+            fields["allowed-tools"] = string.Join(' ', tools);
+        }
     }
 
     /// <summary>A required non-empty string field; a wrong type is an invalid-frontmatter diagnostic, absence is left to the caller.</summary>

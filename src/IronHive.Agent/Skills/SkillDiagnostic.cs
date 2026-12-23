@@ -36,12 +36,17 @@ public enum SkillDiagnosticSeverity
     Warning
 }
 
-/// <summary>What to do with frontmatter keys the specification does not define.</summary>
+/// <summary>How to read a skill whose frontmatter is written for another client rather than to the specification.</summary>
 public enum UnknownFieldPolicy
 {
     /// <summary>Reject the skill, as the reference validator does.</summary>
     Reject,
-    /// <summary>Load the skill and report the keys as a warning.</summary>
+    /// <summary>
+    /// Load the skill and report the keys as a warning. The other liberties such clients take are read as they read them:
+    /// <c>name</c> may differ from the directory's or be missing (then it is the directory's), a missing <c>description</c> is the
+    /// first line of the body, <c>when_to_use</c> is added to the description (the two are cut at 1536 characters), and
+    /// <c>allowed-tools</c> may be a list.
+    /// </summary>
     Accept
 }
 

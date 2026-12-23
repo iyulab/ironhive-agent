@@ -236,6 +236,35 @@ public class SkillDiscoveryTests : IDisposable
         Assert.Contains("metadata", warning.Message);
     }
 
+    [Theory]
+    [InlineData("name: other\ndescription: d", "other", "d")]
+    [InlineData("description: d\nwhen_to_use: on Fridays", "a-skill", "d on Fridays")]
+    [InlineData("name: a-skill", "a-skill", "What it does")]
+    [InlineData("name: a-skill\ndescription: d\nallowed-tools:\n  - Read\n  - Bash(git *)", "a-skill", "d")]
+    public void ASkillWrittenForAnotherClient_LoadsOnlyWhenAccepted(string frontmatter, string name, string description)
+    {
+        var root = Root("r1");
+        Skill(root, "a-skill", $"---\n{frontmatter}\n---\n\n# What it does\nbody");
+
+        Assert.Empty(SkillDiscovery.Discover(new SkillsConfig { Roots = [root] }).Skills);
+
+        var skill = Assert.Single(SkillDiscovery.Discover(new SkillsConfig { Roots = [root], UnknownFields = UnknownFieldPolicy.Accept }).Skills);
+        Assert.Equal((name, description), (skill.Name, skill.Description));
+    }
+
+    [Fact]
+    public void AnAcceptedSkill_StillNeedsAUsableName_AndItsDescriptionIsCut()
+    {
+        var root = Root("r1");
+        Skill(root, "a-skill", "---\nname: ../x\ndescription: d\n---\nb");
+        Skill(root, "b-skill", $"---\nname: b-skill\ndescription: {new string('x', 1600)}\n---\nb");
+
+        var result = SkillDiscovery.Discover(new SkillsConfig { Roots = [root], UnknownFields = UnknownFieldPolicy.Accept });
+
+        Assert.Equal(1536, Assert.Single(result.Skills).Description.Length);
+        Assert.Equal(SkillDiagnosticCode.InvalidName, Assert.Single(result.Diagnostics).Code);
+    }
+
     [Fact]
     public void AnEnabledName_ThatMatchesNothing_IsReported_NotSilentlyDropped()
     {

@@ -35,7 +35,7 @@ public sealed record SkillsConfig
     /// What to do with a frontmatter key the specification does not define. The default rejects the
     /// skill, as <c>skills-ref validate</c> does. <see cref="UnknownFieldPolicy.Accept"/> loads it and
     /// reports the keys as a <see cref="SkillDiagnosticSeverity.Warning"/> — for skill trees written
-    /// for a client that adds its own keys. The specification's slot for such keys is <c>metadata</c>.
+    /// for a client that adds its own keys and is freer with the others. The specification's slot for such keys is <c>metadata</c>.
     /// </summary>
     public UnknownFieldPolicy UnknownFields { get; init; } = UnknownFieldPolicy.Reject;
 
