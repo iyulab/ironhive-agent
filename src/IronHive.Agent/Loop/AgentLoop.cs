@@ -732,6 +732,11 @@ public class AgentLoop : IAgentLoop
 
             round.Usage = TurnGuards.AccumulateUsage(round.Usage, update);
             round.FinishReason = update.FinishReason ?? round.FinishReason;
+
+            foreach (var reported in update.Contents.OfType<UsageContent>())
+            {
+                yield return new AgentResponseChunk { RequestUsage = TokenUsage.From(reported.Details) };
+            }
         }
 
         if (streamedSuggestions.Flush() is { Length: > 0 } heldAtEnd)

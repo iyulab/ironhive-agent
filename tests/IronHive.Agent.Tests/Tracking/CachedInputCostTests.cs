@@ -1,5 +1,6 @@
 using IronHive.Agent.Loop;
 using IronHive.Agent.Tracking;
+using IronHive.Extensions.AI;
 using Microsoft.Extensions.AI;
 using TokenMeter;
 
@@ -21,6 +22,7 @@ public class CachedInputCostTests
         InputPricePerMillion = 3m,
         OutputPricePerMillion = 15m,
         CacheReadPricePerMillion = 0.3m,
+        CacheWritePricePerMillion = 3.75m,
     };
 
     [Fact]
@@ -42,6 +44,35 @@ public class CachedInputCostTests
         Assert.Equal(0.84m, usage.CostAt(Pricing));
         Assert.Equal(3m, (usage with { CachedInputTokens = 0 }).CostAt(Pricing));
         Assert.Null(usage.CostAt(null));
+    }
+
+    [Fact]
+    public void From_SaysNothingAboutACacheTheProviderDidNotReport()
+    {
+        var silent = TokenUsage.From(new UsageDetails { InputTokenCount = 1000, OutputTokenCount = 10 })!;
+        var none = TokenUsage.From(new UsageDetails { InputTokenCount = 1000, OutputTokenCount = 10, CachedInputTokenCount = 0 })!;
+
+        Assert.Null(silent.CachedInputTokens);
+        Assert.Null(silent.CacheWriteInputTokens);
+        Assert.Equal(0, none.CachedInputTokens);
+        Assert.Null((silent + silent).CachedInputTokens);
+        Assert.Equal(0, (silent + none).CachedInputTokens);
+    }
+
+    [Fact]
+    public void CostAt_PricesInputWrittenToTheCacheAtTheCacheWriteRate()
+    {
+        var usage = TokenUsage.From(new UsageDetails
+        {
+            InputTokenCount = 1_000_000,
+            OutputTokenCount = 0,
+            CachedInputTokenCount = 500_000,
+            AdditionalCounts = new() { [ChatClientAdapter.CacheWriteInputTokenCountKey] = 400_000 },
+        })!;
+
+        Assert.Equal(400_000, usage.CacheWriteInputTokens);
+        // 100k at $3/M + 500k read at $0.30/M + 400k written at $3.75/M
+        Assert.Equal(0.3m + 0.15m + 1.5m, usage.CostAt(Pricing));
     }
 
     [Fact]

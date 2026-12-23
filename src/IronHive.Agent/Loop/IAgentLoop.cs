@@ -1,3 +1,4 @@
+using IronHive.Extensions.AI;
 using Microsoft.Extensions.AI;
 
 namespace IronHive.Agent.Loop;
@@ -297,6 +298,13 @@ public record AgentResponseChunk
     public TokenUsage? Usage { get; init; }
 
     /// <summary>
+    /// What one model request of the running turn used, as soon as the provider reported it. The final chunk's
+    /// <see cref="Usage"/> is the sum of these - add up one or the other, not both. A turn that is cancelled or fails has no
+    /// final chunk, so these are all that says what it spent.
+    /// </summary>
+    public TokenUsage? RequestUsage { get; init; }
+
+    /// <summary>
     /// The completed turn's record — the text it produced and the tools that produced it. Set only on
     /// the final chunk, which the loop always emits once the stream ends.
     /// </summary>
@@ -469,9 +477,15 @@ public record TokenUsage
 
     /// <summary>
     /// How many of <see cref="InputTokens"/> the provider read from its prompt cache (billed at the cache-read rate).
-    /// 0 when the provider did not report it.
+    /// Null when the provider did not report it.
     /// </summary>
-    public long CachedInputTokens { get; init; }
+    public long? CachedInputTokens { get; init; }
+
+    /// <summary>
+    /// How many of <see cref="InputTokens"/> the provider wrote to its prompt cache (billed at the cache-write rate).
+    /// Null when the provider did not report it - several cache without saying what they wrote.
+    /// </summary>
+    public long? CacheWriteInputTokens { get; init; }
 
     /// <summary>
     /// Total tokens used.
@@ -489,17 +503,39 @@ public record TokenUsage
             {
                 InputTokens = usage.InputTokenCount ?? 0,
                 OutputTokens = usage.OutputTokenCount ?? 0,
-                CachedInputTokens = usage.CachedInputTokenCount ?? 0,
+                CachedInputTokens = usage.CachedInputTokenCount,
+                CacheWriteInputTokens = usage.AdditionalCounts is { } counts
+                    && counts.TryGetValue(ChatClientAdapter.CacheWriteInputTokenCountKey, out var written) ? written : null,
             };
 
+    /// <summary>The usage of both. A cache count stays null only when neither reported it.</summary>
+    public static TokenUsage operator +(TokenUsage left, TokenUsage right)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        return new TokenUsage
+        {
+            InputTokens = left.InputTokens + right.InputTokens,
+            OutputTokens = left.OutputTokens + right.OutputTokens,
+            CachedInputTokens = Sum(left.CachedInputTokens, right.CachedInputTokens),
+            CacheWriteInputTokens = Sum(left.CacheWriteInputTokens, right.CacheWriteInputTokens),
+        };
+    }
+
+    /// <summary>The usage of both, for a language without operators.</summary>
+    public static TokenUsage Add(TokenUsage left, TokenUsage right) => left + right;
+
+    private static long? Sum(long? left, long? right) => left is null && right is null ? null : (left ?? 0) + (right ?? 0);
+
     /// <summary>
-    /// The cost of this usage at <paramref name="pricing"/>'s rates: cached input at the cache-read rate (the input rate
-    /// when the catalog has none), the rest of the input and the output at their rates. Null when the model's pricing
-    /// is unknown.
+    /// The cost of this usage at <paramref name="pricing"/>'s rates: input read from and written to the prompt cache at the
+    /// cache rates (the input rate when the catalog has none), the rest of the input and the output at their rates. Null when
+    /// the model's pricing is unknown.
     /// </summary>
     public decimal? CostAt(TokenMeter.ModelInfo? pricing)
     {
-        var cached = Math.Clamp(CachedInputTokens, 0, InputTokens);
-        return pricing?.CalculateCost((int)(InputTokens - cached), (int)OutputTokens, (int)cached, cacheWriteTokens: 0);
+        var cached = Math.Clamp(CachedInputTokens ?? 0, 0, InputTokens);
+        var written = Math.Clamp(CacheWriteInputTokens ?? 0, 0, InputTokens - cached);
+        return pricing?.CalculateCost((int)(InputTokens - cached - written), (int)OutputTokens, (int)cached, (int)written);
     }
 }

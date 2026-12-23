@@ -55,9 +55,14 @@ public static class AgentTelemetry
         {
             activity.SetTag("gen_ai.usage.input_tokens", usage.InputTokens);
             activity.SetTag("gen_ai.usage.output_tokens", usage.OutputTokens);
-            if (usage.CachedInputTokens > 0)
+            if (usage.CachedInputTokens is { } cached)
             {
-                activity.SetTag("gen_ai.usage.cache_read.input_tokens", usage.CachedInputTokens);
+                activity.SetTag("gen_ai.usage.cache_read.input_tokens", cached);
+            }
+
+            if (usage.CacheWriteInputTokens is { } written)
+            {
+                activity.SetTag("gen_ai.usage.cache_creation.input_tokens", written);
             }
         }
 

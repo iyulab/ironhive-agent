@@ -91,6 +91,7 @@ public class UsageTracker : IUsageTracker
     private long _totalInputTokens;
     private long _totalOutputTokens;
     private long _totalCachedInputTokens;
+    private long _totalCacheWriteInputTokens;
     private int _requestCount;
     private string? _modelId;
     private ModelInfo? _pricing;
@@ -125,7 +126,8 @@ public class UsageTracker : IUsageTracker
         {
             _totalInputTokens += usage.InputTokens;
             _totalOutputTokens += usage.OutputTokens;
-            _totalCachedInputTokens += usage.CachedInputTokens;
+            _totalCachedInputTokens += usage.CachedInputTokens ?? 0;
+            _totalCacheWriteInputTokens += usage.CacheWriteInputTokens ?? 0;
             _requestCount++;
         }
     }
@@ -141,6 +143,7 @@ public class UsageTracker : IUsageTracker
                 InputTokens = _totalInputTokens,
                 OutputTokens = _totalOutputTokens,
                 CachedInputTokens = _totalCachedInputTokens,
+                CacheWriteInputTokens = _totalCacheWriteInputTokens,
             }.CostAt(pricing);
 
             return new SessionUsage
@@ -164,6 +167,7 @@ public class UsageTracker : IUsageTracker
             _totalInputTokens = 0;
             _totalOutputTokens = 0;
             _totalCachedInputTokens = 0;
+            _totalCacheWriteInputTokens = 0;
             _requestCount = 0;
             // Keep model and pricing settings
         }

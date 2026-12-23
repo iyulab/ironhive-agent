@@ -1191,6 +1191,9 @@ await foreach (var chunk in loop.RunStreamingAsync(prompt, ct))
 
 `ToolResult.CallId` is the `ToolCallDelta.Id` of the same call, and the record is the one the final `Turn` carries.
 
+`chunk.RequestUsage` is what one model request of the turn used, on its own chunk when the provider reports it — with the tokens read from and
+written to the prompt cache where it says so. The final chunk's `Usage` is their sum; a cancelled turn has only the former.
+
 ### A tool call's arguments while the model writes them
 
 For a call whose real output is one long argument (a whole document or app), set `AgentOptions.StreamToolArguments = true`.

@@ -441,6 +441,11 @@ public class ThinkingAgentLoop : IAgentLoop, IAsyncDisposable
 
             usageDetails = TurnGuards.AccumulateUsage(usageDetails, update);
             finishReason = update.FinishReason ?? finishReason;
+
+            foreach (var reported in update.Contents.OfType<UsageContent>())
+            {
+                yield return new AgentResponseChunk { RequestUsage = TokenUsage.From(reported.Details) };
+            }
         }
 
         // Same rebuild as AgentLoop -- the peer implementation lost tool results in exactly the same way.

@@ -154,6 +154,38 @@ public class TurnGuardsEquivalenceTests
         Assert.Equal(12, last.Usage.OutputTokens);
     }
 
+    [Theory]
+    [MemberData(nameof(Loops))]
+    public async Task Streaming_EachRequestsUsage_ArrivesWhileTheTurnRuns_SoATurnCutShortStillSaysWhatItSpent(string kind)
+    {
+        var client = new FixedStreamClient(
+            new ChatResponseUpdate(ChatRole.Assistant, [new UsageContent(new UsageDetails { InputTokenCount = 100, OutputTokenCount = 5, CachedInputTokenCount = 80 })]),
+            new ChatResponseUpdate(ChatRole.Assistant, "partial"),
+            new ChatResponseUpdate(ChatRole.Assistant, [new UsageContent(new UsageDetails { InputTokenCount = 120, OutputTokenCount = 7 })]))
+        {
+            Failure = new InvalidOperationException("cut"),
+        };
+        var loop = Build(kind, client);
+
+        var spent = new List<TokenUsage>();
+        var final = false;
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await foreach (var chunk in loop.RunStreamingAsync("prompt", TestContext.Current.CancellationToken))
+            {
+                final |= chunk.Usage is not null || chunk.Turn is not null;
+                if (chunk.RequestUsage is { } usage)
+                {
+                    spent.Add(usage);
+                }
+            }
+        });
+
+        Assert.False(final);
+        Assert.Equal([100, 120], spent.Select(u => u.InputTokens));
+        Assert.Equal([80, null], spent.Select(u => u.CachedInputTokens));
+    }
+
     /// <summary>Streams a fixed list of updates verbatim.</summary>
     private sealed class FixedStreamClient(params ChatResponseUpdate[] updates) : IChatClient
     {
@@ -166,7 +198,15 @@ public class TurnGuardsEquivalenceTests
                 yield return update;
                 await Task.Yield();
             }
+
+            if (Failure is not null)
+            {
+                throw Failure;
+            }
         }
+
+        /// <summary>Thrown after the last update.</summary>
+        public Exception? Failure { get; init; }
 
         public Task<ChatResponse> GetResponseAsync(
             IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)

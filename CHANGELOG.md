@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
+## [Unreleased]
+
+### Added
+- **`AgentResponseChunk.RequestUsage`: what each model request of a streamed turn used, as soon as the provider says so.** A turn that is cancelled or fails has
+  no final chunk, so until now nothing told what it had spent. The final chunk's `Usage` is their sum: add up one or the other.
+- **`TokenUsage.CacheWriteInputTokens`, and `+` to add two usages.** Tokens written to the prompt cache are now part of the cost at their own rate; a session's
+  estimated cost, and a budget in money, counted them as plain input, which is less than Anthropic charges.
+
+### Changed
+- **Breaking: `TokenUsage.CachedInputTokens` is `long?`, null when the provider did not report it.** A provider that says nothing and one that reports no cache hit
+  both read as 0. Migration: `usage.CachedInputTokens ?? 0`.
+
 ## [0.101.0] - 2026-12-23
 
 ### Added
