@@ -21,6 +21,7 @@ namespace IronHive.Agent.Context;
 /// With <see cref="Context.ContextManager.MakeRoomInsideTurn"/> on, a request that comes close to a known window is shortened before
 /// it is sent: older tool results masked, then - if that is not enough - older conversation compacted, which may call the
 /// summarizer. The turn's later rounds start from the shortened messages, so the prompt keeps its beginning.
+/// How close is judged with the size the provider reported for the request before, not with the local count alone.
 /// </para>
 /// <para>
 /// Two ways to give it its manager. Building the pipeline yourself: <c>.UseFunctionInvocation().UseToolRoundContext(cm)</c>.
@@ -91,14 +92,26 @@ public sealed class ToolRoundContextChatClient : DelegatingChatClient
         IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
         var (request, original) = await PrepareAsync(messages, options, cancellationToken);
+        ChatResponse response;
         try
         {
-            return await base.GetResponseAsync(request, options, cancellationToken);
+            response = await base.GetResponseAsync(request, options, cancellationToken);
         }
         catch (ContextOverflowException overflow) when (_contextManager is { CompactOnOverflow: true })
         {
-            var compacted = await CompactAfterOverflowAsync(original, request, overflow, cancellationToken);
-            return await base.GetResponseAsync(compacted, options, cancellationToken);
+            request = await CompactAfterOverflowAsync(original, request, overflow, cancellationToken);
+            response = await base.GetResponseAsync(request, options, cancellationToken);
+        }
+
+        Observe(request, options, response.Usage?.InputTokenCount);
+        return response;
+    }
+
+    private void Observe(IReadOnlyList<ChatMessage> sent, ChatOptions? options, long? inputTokens)
+    {
+        if (_contextManager is { MakeRoomInsideTurn: true } manager && inputTokens is > 0 and var reported)
+        {
+            manager.ObserveInputTokens(sent, manager.CountFixedTokens(options), reported);
         }
     }
 
@@ -120,8 +133,8 @@ public sealed class ToolRoundContextChatClient : DelegatingChatClient
             {
                 // Nothing has been yielded yet, so the call can still be made again as if it were the first.
                 await updates.DisposeAsync();
-                var compacted = await CompactAfterOverflowAsync(original, request, overflow, cancellationToken);
-                updates = base.GetStreamingResponseAsync(compacted, options, cancellationToken).GetAsyncEnumerator(cancellationToken);
+                request = await CompactAfterOverflowAsync(original, request, overflow, cancellationToken);
+                updates = base.GetStreamingResponseAsync(request, options, cancellationToken).GetAsyncEnumerator(cancellationToken);
                 any = await updates.MoveNextAsync();
             }
 
@@ -130,11 +143,19 @@ public sealed class ToolRoundContextChatClient : DelegatingChatClient
                 yield break;
             }
 
-            yield return updates.Current;
-            while (await updates.MoveNextAsync())
+            long? inputTokens = null;
+            do
             {
+                foreach (var usage in updates.Current.Contents.OfType<UsageContent>())
+                {
+                    inputTokens = Math.Max(inputTokens ?? 0, usage.Details.InputTokenCount ?? 0);
+                }
+
                 yield return updates.Current;
             }
+            while (await updates.MoveNextAsync());
+
+            Observe(request, options, inputTokens);
         }
         finally
         {

@@ -282,7 +282,8 @@ public class ContextManager
             return null;
         }
 
-        var window = _tokenCounter.MaxContextTokens;
+        // The window in this counter's tokens: a provider whose tokenizer cuts finer fills it earlier than the count says.
+        var window = (int)(_tokenCounter.MaxContextTokens / _reportedPerCounted);
         var tokens = _tokenCounter.CountTokens(messages) + fixedTokens;
         if (tokens <= window * RoomTrigger || (crowdedAt is { } before && tokens < before + (window / 10)))
         {
@@ -311,6 +312,21 @@ public class ContextManager
         }
 
         return (shorter, tokens > window * RoomTrigger ? tokens : null);
+    }
+
+    // How many tokens the provider reported for one this manager counted, in the latest request it reported. Never below 1: a provider
+    // that leaves cached tokens out of its number reports too few.
+    private double _reportedPerCounted = 1;
+    private const int LeastTokensToCompare = 1_000;
+
+    /// <summary>Compares what the provider says a request held with what this manager counts for it.</summary>
+    internal void ObserveInputTokens(IReadOnlyList<ChatMessage> sent, int fixedTokens, long reported)
+    {
+        var counted = _tokenCounter.CountTokens(sent) + fixedTokens;
+        if (counted >= LeastTokensToCompare)
+        {
+            _reportedPerCounted = Math.Clamp((double)reported / counted, 1, 3);
+        }
     }
 
     /// <summary>What a request carries besides its messages: the instructions and the definitions of the tools it offers.</summary>

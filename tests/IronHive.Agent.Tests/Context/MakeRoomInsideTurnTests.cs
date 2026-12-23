@@ -128,6 +128,34 @@ public class MakeRoomInsideTurnTests
         Assert.True(Manager().TokenCounter.CountTokens(withTools[^1]) < Manager().TokenCounter.CountTokens(bare[^1]));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AProviderThatCountsMoreTokens_GetsRequestsThatFitItsCount(bool streaming)
+    {
+        const double Finer = 1.6;
+        var manager = Manager();
+        var model = new Recorder();
+        model.InputTokensOf = r => (long)(manager.TokenCounter.CountTokens(r) * Finer);
+        var client = new ToolRoundContextChatClient(model, manager);
+        List<ChatMessage> messages = [new(ChatRole.System, "You are an agent."), new(ChatRole.User, "do the task")];
+        for (var i = 1; i <= 40; i++)
+        {
+            AddRound(messages, i);
+            if (streaming)
+            {
+                await client.GetStreamingResponseAsync(messages, null, TestContext.Current.CancellationToken).ToListAsync(TestContext.Current.CancellationToken);
+            }
+            else
+            {
+                await client.GetResponseAsync(messages, null, TestContext.Current.CancellationToken);
+            }
+        }
+
+        Assert.Equal(40, model.Requests.Count);
+        Assert.All(model.Requests, r => Assert.True(model.InputTokensOf(r) <= Window * 0.8, $"{model.InputTokensOf(r)} tokens"));
+    }
+
     public static TheoryData<string> Compactors => ["token", "anchored", "messages"];
 
     [Theory]
@@ -204,14 +232,27 @@ public class MakeRoomInsideTurnTests
     {
         public List<IReadOnlyList<ChatMessage>> Requests { get; } = [];
 
+        public Func<IReadOnlyList<ChatMessage>, long>? InputTokensOf { get; set; }
+
+        private UsageDetails? UsageOfLast() => InputTokensOf is { } count ? new UsageDetails { InputTokenCount = count(Requests[^1]) } : null;
+
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
         {
             Requests.Add([.. messages]);
-            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "ok")));
+            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "ok")) { Usage = UsageOfLast() });
         }
 
-        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            Requests.Add([.. messages]);
+            await Task.Yield();
+            yield return new ChatResponseUpdate(ChatRole.Assistant, "ok");
+            if (UsageOfLast() is { } usage)
+            {
+                yield return new ChatResponseUpdate(ChatRole.Assistant, [new UsageContent(usage)]);
+            }
+        }
 
         public object? GetService(Type serviceType, object? serviceKey = null) => null;
 

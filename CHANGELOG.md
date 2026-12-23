@@ -16,7 +16,8 @@ breaking changes, and each one is marked **Breaking** with a migration note.
   is the image. The host answers whether the provider and model in use take one; by default nothing is shown and the call says that the file is an image.
 - **`CompactionConfig.MakeRoomInsideTurn` (default on): a long turn no longer runs into a window that is known.** History was prepared once per turn, so a
   single task of many tool calls filled the window and ended there. At 70% of the window older tool results are masked, then - if that is not enough - older
-  conversation is compacted; later rounds start from the shortened messages, so the prompt cache keeps working. Tool definitions count too. Needs
+  conversation is compacted; later rounds start from the shortened messages, so the prompt cache keeps working. Tool definitions count too, and the size the provider
+  reported for the request before corrects the local count. Needs
   `UseToolRoundContext()` in the pipeline; a window that is only a guess is not acted on.
 - **`TokenUsage.CacheWriteInputTokens`, and `+` to add two usages.** Tokens written to the prompt cache are now part of the cost at their own rate; a session's
   estimated cost, and a budget in money, counted them as plain input, which is less than Anthropic charges.

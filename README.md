@@ -1078,7 +1078,8 @@ request — `History` keeps them in full.
 When the window is known (`MaxContextTokens`, the model catalog, or learned from an overflow), the client also keeps a turn
 from filling it, with or without a budget of your own: once a request - messages, instructions and tool definitions - passes
 70% of the window, older results are masked until the newest fill 35% of it, and if that is not enough the older conversation
-is compacted to half the window, which may call the summarizer. The latest user message is kept word for word. The rounds that follow start from the shortened messages, so
+is compacted to half the window, which may call the summarizer. The local token count is corrected by what the provider reported
+for the request before, so a tokenizer that cuts finer does not fill the window unnoticed. The latest user message is kept word for word. The rounds that follow start from the shortened messages, so
 the beginning of the prompt stays the same and the provider's cache keeps working. `CompactionConfig.MakeRoomInsideTurn = false`
 turns it off.
 
