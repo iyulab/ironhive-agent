@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using IronHive.Agent.Invocation;
 using IronHive.Agent.Permissions;
@@ -55,9 +56,9 @@ public static class BuiltInTools
 
         // Each tool says whether it can change anything (ToolInvocationHints.ReadOnlyKey): the repeated-result guard counts
         // re-reads, and a command or a write run again is not one.
-        return new List<AITool>
+        var all = new List<AITool>
         {
-            AIFunctionFactory.Create(tools.ReadFile).WithReadOnly(true),
+            tools.CreateReadFileTool().WithReadOnly(true),
             AIFunctionFactory.Create(tools.WriteFile).WithReadOnly(false),
             AIFunctionFactory.Create(tools.EditFile).WithReadOnly(false),
             AIFunctionFactory.Create(tools.DeleteFile).WithReadOnly(false),
@@ -65,11 +66,19 @@ public static class BuiltInTools
             AIFunctionFactory.Create(tools.ListDirectory).WithReadOnly(true),
             AIFunctionFactory.Create(tools.GlobFiles).WithReadOnly(true),
             AIFunctionFactory.Create(tools.GrepFiles).WithReadOnly(true),
-            AIFunctionFactory.Create(tools.ExecuteCommand).WithReadOnly(false),
+            tools.CreateExecuteCommandTool().WithReadOnly(false),
             todoTool.GetAITool().WithReadOnly(false)
         };
-    }
 
+        if (shellOptions?.Background is not null)
+        {
+            // Not read-only to the guards: asking again how a command stands is not a re-read.
+            all.Add(AIFunctionFactory.Create(tools.ReadCommandOutput).WithReadOnly(false));
+            all.Add(AIFunctionFactory.Create(tools.StopCommand).WithReadOnly(false));
+        }
+
+        return all;
+    }
 }
 
 /// <summary>
@@ -87,6 +96,8 @@ public class ToolProvider
     private readonly string[] _allowedRoots;
     private readonly string[] _removedEnvironmentVariables;
     private readonly Func<IEnumerable<string>>? _moreRemovedEnvironmentVariables;
+    private readonly BackgroundCommands? _background;
+    private readonly Func<bool>? _readsImages;
     private const int MaxFileSize = 1024 * 1024; // 1MB
     private const int MaxSearchedFiles = 2000; // files one GrepFiles call reads as text
     private const int MaxOpenedFiles = 5000; // files it opens, the binary and unreadable ones included
@@ -117,6 +128,8 @@ public class ToolProvider
         _removedEnvironmentVariables = [.. (shellOptions?.RemoveEnvironmentVariables ?? [])
             .Where(name => !string.IsNullOrWhiteSpace(name))];
         _moreRemovedEnvironmentVariables = shellOptions?.MoreEnvironmentVariablesToRemove;
+        _background = shellOptions?.Background;
+        _readsImages = options?.ReadsImages;
         _writeInterceptor = options?.WriteInterceptor;
         _readRules = options?.ReadRules;
         _allowedRoots = [.. (options?.AllowedRoots ?? [])
@@ -135,9 +148,11 @@ public class ToolProvider
     /// <param name="cancellationToken">Stops the operation; bound from the tool invocation, not exposed to the model.</param>
     /// <remarks>
     /// A text file over 1 MB is read in parts: the lines asked for, or the first ones, up to 50,000 characters. A result that
-    /// stops before the end of what was asked says at which line to go on.
+    /// stops before the end of what was asked says at which line to go on. A file that is not text is refused; the tool
+    /// <see cref="BuiltInTools.GetAll(string?, FileToolOptions?)"/> offers returns an image as one where
+    /// <see cref="FileToolOptions.ReadsImages"/> allows it.
     /// </remarks>
-    [Description("Read the content of a file. Returns the file content as text. A file over 1 MB comes in parts; the result says which line to go on from.")]
+    [Description(ReadFileDescription)]
     public async Task<string> ReadFile(
         [Description("Path to the file to read (relative to working directory or absolute)")] string path,
         [Description("Line number to start reading from (1-based, optional)")] int? startLine = null,
@@ -154,9 +169,23 @@ public class ToolProvider
             throw new FileNotFoundException($"File not found: {path}", path);
         }
 
+        if (await ImageFile.KindOfAsync(fullPath, cancellationToken) is { } imageType)
+        {
+            throw new InvalidOperationException(
+                $"'{path}' is an image ({imageType}, {LengthOf(fullPath) / 1024}KB), and the model in use is not shown images as tool results.");
+        }
+
         if (LengthOf(fullPath) > MaxFileSize)
         {
             return await ReadPartOfLargeFileAsync(fullPath, path, Math.Max(1, startLine ?? 1), lineCount, cancellationToken);
+        }
+
+        await using (var stream = OpenToRead(fullPath))
+        {
+            if (await LooksBinaryAsync(stream, cancellationToken))
+            {
+                throw NotText(stream, path);
+            }
         }
 
         if (startLine.HasValue || lineCount.HasValue)
@@ -171,6 +200,55 @@ public class ToolProvider
         return await File.ReadAllTextAsync(fullPath, cancellationToken);
     }
 
+    private const string ReadFileDescription =
+        "Read the content of a file. Returns the file content as text. A file over 1 MB comes in parts; the result says which line to go on from.";
+
+    // The same tool, for a host that may show images to the model.
+    internal AIFunction CreateReadFileTool() => _readsImages is null
+        ? AIFunctionFactory.Create(ReadFile)
+        : AIFunctionFactory.Create(ReadFileOrImage, new AIFunctionFactoryOptions
+        {
+            Name = nameof(ReadFile),
+            MarshalResult = static (result, _, _) => new ValueTask<object?>(
+                result is string text ? JsonSerializer.SerializeToElement(text, AIJsonUtilities.DefaultOptions) : result),
+        });
+
+    [Description(ReadFileDescription + " An image (PNG, JPEG, GIF, WebP) is shown to you.")]
+    private async Task<object> ReadFileOrImage(
+        [Description("Path to the file to read (relative to working directory or absolute)")] string path,
+        [Description("Line number to start reading from (1-based, optional)")] int? startLine = null,
+        [Description("Number of lines to read (optional, reads all if not specified)")] int? lineCount = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!TryResolvePath(path, out var fullPath, out _)
+            || !File.Exists(fullPath)
+            || _readsImages?.Invoke() != true
+            || await ImageFile.KindOfAsync(fullPath, cancellationToken) is not { } mediaType)
+        {
+            return await ReadFile(path, startLine, lineCount, cancellationToken);
+        }
+
+        var length = LengthOf(fullPath);
+        if (length > ImageFile.MaxBytes)
+        {
+            throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture,
+                $"'{path}' is an image of {length / 1024}KB; the largest that can be shown is {ImageFile.MaxBytes / 1024}KB. Make a smaller copy and read that."));
+        }
+
+        var data = await File.ReadAllBytesAsync(fullPath, cancellationToken);
+        return new List<AIContent>
+        {
+            new TextContent(string.Create(CultureInfo.InvariantCulture, $"{path} ({mediaType}, {data.Length} bytes):")),
+            new DataContent(data, mediaType),
+        };
+    }
+
+    private static FileStream OpenToRead(string fullPath) => new(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
+        bufferSize: 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+    private static InvalidOperationException NotText(FileStream stream, string path) =>
+        new($"Not a text file ({stream.Length / 1024}KB): {path}");
+
     // Asked of the opened file: FileInfo answers for the link itself when the path is one.
     private static long LengthOf(string fullPath)
     {
@@ -182,11 +260,10 @@ public class ToolProvider
     private static async Task<string> ReadPartOfLargeFileAsync(
         string fullPath, string path, int startLine, int? lineCount, CancellationToken cancellationToken)
     {
-        await using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
-            bufferSize: 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await using var stream = OpenToRead(fullPath);
         if (await LooksBinaryAsync(stream, cancellationToken))
         {
-            throw new InvalidOperationException($"Not a text file ({stream.Length / 1024}KB): {path}");
+            throw NotText(stream, path);
         }
 
         if (lineCount <= 0)
@@ -833,46 +910,7 @@ public class ToolProvider
         // Before the command starts: refused later, it would go on running with nobody waiting for it.
         ArgumentOutOfRangeException.ThrowIfLessThan(timeoutMs, Timeout.Infinite);
 
-        var isWindows = OperatingSystem.IsWindows();
-        var processInfo = new ProcessStartInfo
-        {
-            // The system folder's shell, not whichever cmd.exe the current folder holds.
-            FileName = isWindows ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : "/bin/bash",
-            WorkingDirectory = _workingDirectory,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-
-        if (isWindows)
-        {
-            // cmd.exe reads the rest of its command line itself, quotes included.
-            processInfo.Arguments = $"/c {command}";
-        }
-        else
-        {
-            // One argument, handed over as it is: putting it in a quoted string would close the quotes at a \" of the command's own.
-            processInfo.ArgumentList.Add("-c");
-            processInfo.ArgumentList.Add(command);
-        }
-
-        // The child starts from a copy of this process's environment; what the host keeps for itself is taken out of it.
-        foreach (var name in _removedEnvironmentVariables.Concat(
-            (_moreRemovedEnvironmentVariables?.Invoke() ?? []).Where(name => !string.IsNullOrWhiteSpace(name))))
-        {
-            processInfo.Environment.Remove(name);
-        }
-
-        // On Windows the shell looks a program named without a folder up in the current folder first, so a file
-        // the working folder holds under the name of git or any other program would run in its place. The shell and
-        // everything it starts look on PATH only; a program in the working folder is started as .\name.
-        if (isWindows)
-        {
-            processInfo.Environment[ProgramResolver.NoCurrentDirectoryVariable] = "1";
-        }
-
-        using var process = new Process { StartInfo = processInfo };
+        using var process = new Process { StartInfo = StartInfoFor(command) };
         var outputCapture = new HeadTailCapture(OutputHeadChars, OutputTailChars);
         var errorCapture = new HeadTailCapture(OutputHeadChars, OutputTailChars);
 
@@ -927,7 +965,7 @@ public class ToolProvider
 
             // What the command printed before it was stopped is often why it hung (a prompt, a retry loop).
             var partial = new StringBuilder();
-            partial.AppendLine(CultureInfo.InvariantCulture, $"Command timed out after {timeoutMs}ms");
+            partial.AppendLine(CultureInfo.InvariantCulture, $"Command timed out after {timeoutMs}ms{(_background is null ? "" : " and was stopped. One meant to keep running - a server, a watcher - is started with background=true")}");
             AppendStream(partial, "Output so far:", outputCapture.ToString());
             AppendStream(partial, "Stderr so far:", errorCapture.ToString());
             throw new TimeoutException(partial.ToString().TrimEnd());
@@ -939,6 +977,104 @@ public class ToolProvider
         AppendStream(result, "Stderr:", errorCapture.ToString());
 
         return result.ToString();
+    }
+
+    internal const string ReadCommandOutputName = nameof(ReadCommandOutput);
+    internal const string StopCommandName = nameof(StopCommand);
+
+    // The same tool, for a host that keeps background commands.
+    internal AIFunction CreateExecuteCommandTool() => _background is null
+        ? AIFunctionFactory.Create(ExecuteCommand)
+        : AIFunctionFactory.Create(ExecuteOrStartCommand, new AIFunctionFactoryOptions { Name = nameof(ExecuteCommand) });
+
+    [Description("Execute a shell command and return its output. Use with caution. A command that does not end by itself (a server, a watcher), or one you do not want to wait for, is started with background=true: the answer comes at once with an id for ReadCommandOutput and StopCommand. Background commands are stopped when the session ends.")]
+    private async Task<string> ExecuteOrStartCommand(
+        [Description("The command to execute")] string command,
+        [Description("Timeout in milliseconds (default: 30000); not used with background=true")] int timeoutMs = DefaultCommandTimeout,
+        [Description("Leave the command running and answer at once (default: false). Do not add & or start to the command")] bool background = false,
+        CancellationToken cancellationToken = default)
+    {
+        if (!background)
+        {
+            return await ExecuteCommand(command, timeoutMs, cancellationToken);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var id = _background!.Start(command, StartInfoFor(command));
+
+        // A command that cannot run (a wrong name, a port in use) says so within moments: tell it with the id.
+        return $"Started in the background as {id}.\n" + await _background.ReadAsync(id, StartedWait, cancellationToken);
+    }
+
+    /// <summary>How a background command stands and what it printed since the last read.</summary>
+    /// <param name="id">The id <c>ExecuteCommand</c> answered with.</param>
+    /// <param name="waitMs">How long to wait for the command to end first, at most two minutes.</param>
+    /// <param name="cancellationToken">Stops the wait, not the command; bound from the tool invocation, not exposed to the model.</param>
+    /// <exception cref="InvalidOperationException">The tools were created without <see cref="ShellToolOptions.Background"/>.</exception>
+    [Description("Read what a background command printed since the last read, and whether it is still running.")]
+    public Task<string> ReadCommandOutput(
+        [Description("The id ExecuteCommand answered with, e.g. cmd-1")] string id,
+        [Description("Milliseconds to wait for the command to end before answering (default: 1000, at most 120000)")] int waitMs = 1000,
+        CancellationToken cancellationToken = default)
+        => Background.ReadAsync(id, TimeSpan.FromMilliseconds(Math.Clamp(waitMs, 0, 120_000)), cancellationToken);
+
+    /// <summary>Stops a background command and the processes it started; returns what it printed since the last read.</summary>
+    /// <param name="id">The id <c>ExecuteCommand</c> answered with.</param>
+    /// <param name="cancellationToken">Stops the wait for the command to be gone; bound from the tool invocation, not exposed to the model.</param>
+    /// <exception cref="InvalidOperationException">The tools were created without <see cref="ShellToolOptions.Background"/>.</exception>
+    [Description("Stop a background command.")]
+    public Task<string> StopCommand(
+        [Description("The id ExecuteCommand answered with, e.g. cmd-1")] string id,
+        CancellationToken cancellationToken = default)
+        => Background.StopAsync(id, cancellationToken);
+
+    private static readonly TimeSpan StartedWait = TimeSpan.FromMilliseconds(500);
+
+    private BackgroundCommands Background => _background
+        ?? throw new InvalidOperationException("Background commands are off: ShellToolOptions.Background is not set.");
+
+    private ProcessStartInfo StartInfoFor(string command)
+    {
+        var isWindows = OperatingSystem.IsWindows();
+        var processInfo = new ProcessStartInfo
+        {
+            // The system folder's shell, not whichever cmd.exe the current folder holds.
+            FileName = isWindows ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : "/bin/bash",
+            WorkingDirectory = _workingDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        if (isWindows)
+        {
+            // cmd.exe reads the rest of its command line itself, quotes included.
+            processInfo.Arguments = $"/c {command}";
+        }
+        else
+        {
+            // One argument, handed over as it is: putting it in a quoted string would close the quotes at a \" of the command's own.
+            processInfo.ArgumentList.Add("-c");
+            processInfo.ArgumentList.Add(command);
+        }
+
+        // The child starts from a copy of this process's environment; what the host keeps for itself is taken out of it.
+        foreach (var name in _removedEnvironmentVariables.Concat(
+            (_moreRemovedEnvironmentVariables?.Invoke() ?? []).Where(name => !string.IsNullOrWhiteSpace(name))))
+        {
+            processInfo.Environment.Remove(name);
+        }
+
+        // On Windows the shell looks a program named without a folder up in the current folder first, so a file
+        // the working folder holds under the name of git or any other program would run in its place. The shell and
+        // everything it starts look on PATH only; a program in the working folder is started as .\name.
+        if (isWindows)
+        {
+            processInfo.Environment[ProgramResolver.NoCurrentDirectoryVariable] = "1";
+        }
+
+        return processInfo;
     }
 
     // The one place a path from the model becomes a path on disk - and so the one place the boundary is

@@ -55,6 +55,14 @@ public sealed class FileToolOptions
     public FileReadRules? ReadRules { get; init; }
 
     /// <summary>
+    /// Whether the model in use can be shown an image as a tool's result; asked at each <c>ReadFile</c> of an image (PNG, JPEG, GIF
+    /// or WebP). When it answers <see langword="true"/>, the image itself is the result. Otherwise - and by default - the call fails
+    /// and says that the file is an image. The host knows the answer: the provider has to carry images in tool results, and the
+    /// model has to read them.
+    /// </summary>
+    public Func<bool>? ReadsImages { get; init; }
+
+    /// <summary>
     /// Runs around every <c>WriteFile</c>; <see langword="null"/> for none.
     /// </summary>
     public IFileWriteInterceptor? WriteInterceptor { get; init; }

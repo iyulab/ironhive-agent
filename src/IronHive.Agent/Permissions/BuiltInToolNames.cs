@@ -30,6 +30,9 @@ internal static class BuiltInToolNames
         "ask_user",
         // Reads only inside the folder of a skill the host itself offered.
         Skills.SkillsLoader.LoadToolName,
+        // Look at and stop a command the shell tool started, which the rules judged when it was started.
+        Tools.ToolProvider.ReadCommandOutputName,
+        Tools.ToolProvider.StopCommandName,
     ];
 
     /// <summary>

@@ -2,7 +2,7 @@ namespace IronHive.Agent.Tools;
 
 /// <summary>
 /// What a host decides about the built-in shell tool (<c>ExecuteCommand</c>): which of its own environment variables the
-/// commands the model runs may not see.
+/// commands the model runs may not see, and whether a command may be left running in the background.
 /// </summary>
 public sealed class ShellToolOptions
 {
@@ -32,4 +32,10 @@ public sealed class ShellToolOptions
     /// the command, so it must be safe to call while the host adds names.
     /// </summary>
     public Func<IEnumerable<string>>? MoreEnvironmentVariablesToRemove { get; init; }
+
+    /// <summary>
+    /// Holds the commands the model leaves running; the host creates it and disposes it when the run or session ends.
+    /// <see langword="null"/> (default): every command is waited for, and the tools for background commands are not offered.
+    /// </summary>
+    public BackgroundCommands? Background { get; init; }
 }
