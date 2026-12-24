@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using IronHive.Agent.Tools;
 
 namespace IronHive.Agent.Tests.Tools;
@@ -67,12 +68,12 @@ public class HeadTailCaptureTests
             var tools = new ToolProvider(dir);
             // ~120k characters of output, the last line being the one a model needs.
             var command = OperatingSystem.IsWindows()
-                ? "for /L %i in (1,1,12000) do @echo line-%i-padding & echo FINAL-SUMMARY"
+                ? "(for /L %i in (1,1,12000) do @echo line-%i-padding) & echo FINAL-SUMMARY"
                 : "for i in $(seq 1 12000); do echo line-$i-padding; done; echo FINAL-SUMMARY";
 
             var result = await tools.ExecuteCommand(command, timeoutMs: 60_000, cancellationToken: TestContext.Current.CancellationToken);
 
-            Assert.Contains("FINAL-SUMMARY", result);
+            Assert.Single(Regex.Matches(result, "FINAL-SUMMARY"));
             Assert.Contains("line-1-padding", result);
             Assert.Contains("characters omitted", result);
         }
