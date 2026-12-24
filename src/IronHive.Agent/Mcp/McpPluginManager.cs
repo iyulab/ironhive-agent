@@ -74,6 +74,18 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
     /// </summary>
     public McpSignInOptions? SignIn { get; init; }
 
+    /// <summary>
+    /// Names of this process's environment variables that a stdio server is started without, asked for each time a server is
+    /// started; <see langword="null"/> (default): none, and a server inherits everything. Give it the variables that hold the
+    /// app's own credentials, such as a provider's API key.
+    /// </summary>
+    /// <remarks>
+    /// A variable the plugin's own entry sets (<see cref="McpPluginConfig.Environment"/>) is passed with the value written
+    /// there, and one it names in <see cref="McpPluginConfig.InheritedEnvironment"/> is inherited. This hides a value from the server's environment; it
+    /// does not confine the server, which can read any file this process can.
+    /// </remarks>
+    public Func<IEnumerable<string>>? WithheldEnvironmentVariables { get; init; }
+
     /// <summary>Replaces how a plugin's transport is built - the seam an in-process server test uses.</summary>
     internal Func<string, McpPluginConfig, IClientTransport>? TransportFactory { get; set; }
 
@@ -81,7 +93,7 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
     internal TimeSpan HandshakeTimeout { get; set; } = TimeSpan.FromSeconds(60);
 
     private IClientTransport Transport(string name, McpPluginConfig config, McpSignInGate? gate = null) =>
-        TransportFactory is { } custom ? custom(name, config) : CreateTransport(name, config, SignIn, gate);
+        TransportFactory is { } custom ? custom(name, config) : CreateTransport(name, config, SignIn, gate, WithheldEnvironmentVariables);
 
     /// <inheritdoc />
     public event EventHandler<McpPluginEventArgs>? PluginConnected;
@@ -1111,30 +1123,33 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
         return McpToolResult.Awaiting(awaiting);
     }
 
-    private static IClientTransport CreateTransport(string name, McpPluginConfig config, McpSignInOptions? signIn, McpSignInGate? gate)
+    private static IClientTransport CreateTransport(
+        string name, McpPluginConfig config, McpSignInOptions? signIn, McpSignInGate? gate, Func<IEnumerable<string>>? withheld)
     {
         return config.Transport switch
         {
-            McpTransportType.Stdio => CreateStdioTransport(name, config),
+            McpTransportType.Stdio => CreateStdioTransport(name, config, withheld?.Invoke()),
             McpTransportType.Http => CreateHttpTransport(name, config, signIn, gate),
             _ => throw new ArgumentException($"Unknown transport type: {config.Transport}")
         };
     }
 
-    private static StdioClientTransport CreateStdioTransport(string name, McpPluginConfig config)
-        => new(CreateStdioOptions(name, config));
+    private static StdioClientTransport CreateStdioTransport(string name, McpPluginConfig config, IEnumerable<string>? withheld)
+        => new(CreateStdioOptions(name, config, withheld));
 
-    internal static StdioClientTransportOptions CreateStdioOptions(string name, McpPluginConfig config)
+    internal static StdioClientTransportOptions CreateStdioOptions(string name, McpPluginConfig config, IEnumerable<string>? withheld = null)
         => CreateStdioOptions(
             name,
             config,
             OperatingSystem.IsWindows(),
             Environment.GetEnvironmentVariable("PATH"),
             Environment.GetEnvironmentVariable("PATHEXT"),
-            Environment.SystemDirectory);
+            Environment.SystemDirectory,
+            withheld);
 
     internal static StdioClientTransportOptions CreateStdioOptions(
-        string name, McpPluginConfig config, bool windows, string? pathVariable, string? pathExtVariable, string systemDirectory)
+        string name, McpPluginConfig config, bool windows, string? pathVariable, string? pathExtVariable, string systemDirectory,
+        IEnumerable<string>? withheld = null)
     {
         if (string.IsNullOrWhiteSpace(config.Command))
         {
@@ -1142,7 +1157,7 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
         }
 
         // A program named without a folder is looked up on PATH, never in the working folder.
-        var launch = McpStdioLaunch.Build(config, windows, pathVariable, pathExtVariable, systemDirectory);
+        var launch = McpStdioLaunch.Build(config, windows, pathVariable, pathExtVariable, systemDirectory, withheld);
 
         var options = new StdioClientTransportOptions
         {

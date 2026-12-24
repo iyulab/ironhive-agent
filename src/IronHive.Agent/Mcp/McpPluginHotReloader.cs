@@ -304,6 +304,7 @@ public class McpPluginHotReloader : IAsyncDisposable, IDisposable
                a.TimeoutMs == b.TimeoutMs &&
                ArgumentsEqual(a.Arguments, b.Arguments) &&
                EnvironmentEqual(a.Environment, b.Environment) &&
+               ArgumentsEqual(a.InheritedEnvironment, b.InheritedEnvironment) &&
                EnvironmentEqual(a.Headers, b.Headers) &&
                HeaderSourcesEqual(a.HeaderSources, b.HeaderSources) &&
                OAuthEqual(a.OAuth, b.OAuth);

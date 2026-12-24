@@ -238,6 +238,14 @@ await manager.ConnectAsync("my-server", new McpPluginConfig
 });
 ```
 
+A stdio server inherits the app's environment, credentials included. `WithheldEnvironmentVariables` names the variables to start it
+without. One that the plugin's own `Environment` sets is still passed, and one it names in `InheritedEnvironment` (`inheritEnv: [NAME]`
+in a plugin file) is inherited, so a server that needs the app's key gets it without the key being written in the file:
+
+```csharp
+var manager = new McpPluginManager { WithheldEnvironmentVariables = () => ["OPENAI_API_KEY"] };
+```
+
 A server that is not ready when `ConnectAsync` runs (an HTTP server answering 401 until its credentials are set, a stdio process that
 exits) is not forgotten: with `McpPluginConfig.AutoReconnect` on (the default) the failure is recorded in
 `manager.PendingPlugins` (why, how many attempts, when the next is due) and `manager.PluginConnectionFailed` fires. Call

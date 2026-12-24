@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
+## [Unreleased]
+
+### Added
+- **An app can start its stdio MCP servers without its own credentials: `McpPluginManager.WithheldEnvironmentVariables`** (unset by default: a server
+  inherits every variable of the app, a provider's API key included). It names the variables to leave out and is asked each time a server is started. A
+  variable the plugin's own `env` sets is still passed, and so is one it names in the new `inheritEnv` (`McpPluginConfig.InheritedEnvironment`).
+
 ## [0.103.0] - 2026-12-24
 
 ### Added

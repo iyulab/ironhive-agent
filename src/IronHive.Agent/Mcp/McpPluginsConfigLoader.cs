@@ -283,6 +283,15 @@ public static class McpPluginsConfigLoader
                     fields.Arguments = arguments;
                     break;
 
+                case Field.InheritedEnvironment:
+                    if (!TryReadStrings(v, out var inherited))
+                    {
+                        reader.Refuse(name, $"'{key}' must be an array of variable names.");
+                        return null;
+                    }
+                    fields.InheritedEnvironment = inherited;
+                    break;
+
                 case Field.Environment:
                 case Field.Headers:
                 case Field.HeaderSources:
@@ -351,6 +360,15 @@ public static class McpPluginsConfigLoader
 
                 case Field.Arguments:
                     fields.Arguments = child.GetChildren().Select(c => c.Value).OfType<string>().ToList();
+                    break;
+
+                case Field.InheritedEnvironment:
+                    if (child.Value is not null && !child.GetChildren().Any())
+                    {
+                        reader.Refuse(name, $"'{key}' must be an array of variable names.");
+                        return null;
+                    }
+                    fields.InheritedEnvironment = child.GetChildren().Select(c => c.Value).OfType<string>().ToList();
                     break;
 
                 case Field.Environment:
@@ -540,6 +558,11 @@ public static class McpPluginsConfigLoader
             reader.Ignore(name, "'headerSources' was ignored: the type is stdio.");
         }
 
+        if (transport == McpTransportType.Http && fields.InheritedEnvironment is { Count: > 0 })
+        {
+            reader.Ignore(name, "'inheritEnv' was ignored: the type is HTTP.");
+        }
+
         if (fields.OAuth is not null)
         {
             if (transport == McpTransportType.Stdio)
@@ -561,6 +584,7 @@ public static class McpPluginsConfigLoader
                 Command = fields.Command,
                 Arguments = fields.Arguments,
                 Environment = fields.Environment,
+                InheritedEnvironment = fields.InheritedEnvironment,
                 WorkingDirectory = fields.WorkingDirectory,
                 AutoReconnect = fields.AutoReconnect ?? true,
                 TrustReadOnlyHints = fields.TrustReadOnlyHints ?? false,
@@ -648,6 +672,7 @@ public static class McpPluginsConfigLoader
         "command" => Field.Command,
         "args" or "arguments" => Field.Arguments,
         "env" or "environment" => Field.Environment,
+        "inheritenv" or "inheritedenvironment" => Field.InheritedEnvironment,
         "cwd" or "workingdirectory" => Field.WorkingDirectory,
         "url" => Field.Url,
         "headers" => Field.Headers,
@@ -705,6 +730,7 @@ public static class McpPluginsConfigLoader
         Command,
         Arguments,
         Environment,
+        InheritedEnvironment,
         WorkingDirectory,
         Url,
         Headers,
@@ -725,6 +751,7 @@ public static class McpPluginsConfigLoader
         public string? WorkingDirectory { get; private set; }
         public string? Url { get; private set; }
         public List<string>? Arguments { get; set; }
+        public List<string>? InheritedEnvironment { get; set; }
         public Dictionary<string, string>? Environment { get; set; }
         public Dictionary<string, string>? Headers { get; set; }
         public Dictionary<string, string>? HeaderSources { get; set; }

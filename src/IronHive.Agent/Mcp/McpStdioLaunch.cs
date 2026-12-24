@@ -12,17 +12,31 @@ namespace IronHive.Agent.Mcp;
 /// <c>cmd.exe</c> itself, in the same form, and gives the child <c>NoDefaultCurrentDirectoryInExePath</c> so that the shell
 /// looks the command up on <c>PATH</c> only (Windows reads only whether the variable is defined, so a value a plugin gives
 /// it is replaced by <c>1</c>). A bare name that is on no <c>PATH</c> folder fails on both systems with a message that asks
-/// for the full path, instead of falling back to the working folder.
+/// for the full path, instead of falling back to the working folder. A withheld variable the plugin neither sets nor inherits by name is
+/// in <c>Environment</c> with a <see langword="null"/> value, which removes it from what the child inherits.
 /// </remarks>
 internal readonly record struct McpStdioLaunch(
     string Command,
     IReadOnlyList<string> Arguments,
     IReadOnlyDictionary<string, string?> Environment)
 {
-    public static McpStdioLaunch Build(McpPluginConfig config, bool windows, string? pathVariable, string? pathExtVariable, string systemDirectory)
+    public static McpStdioLaunch Build(McpPluginConfig config, bool windows, string? pathVariable, string? pathExtVariable, string systemDirectory,
+        IEnumerable<string>? withheld = null)
     {
         var environment = config.Environment?.ToDictionary(kvp => kvp.Key, kvp => (string?)kvp.Value)
                           ?? new Dictionary<string, string?>();
+        // Environment variable names compare the way the operating system compares them.
+        var comparison = windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        foreach (var name in withheld ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(name)
+                && !(config.InheritedEnvironment ?? []).Any(kept => string.Equals(kept, name, comparison))
+                && !environment.Keys.Any(key => string.Equals(key, name, comparison)))
+            {
+                environment[name] = null;
+            }
+        }
+
         var arguments = config.Arguments?.ToList() ?? [];
         var command = config.Command ?? string.Empty;
 

@@ -202,9 +202,17 @@ public record McpPluginConfig
     public IReadOnlyList<string>? Arguments { get; init; }
 
     /// <summary>
-    /// Environment variables for the process.
+    /// Environment variables for the process, on top of the ones it inherits. A variable named here is passed even when
+    /// <see cref="McpPluginManager.WithheldEnvironmentVariables"/> lists it.
     /// </summary>
     public IReadOnlyDictionary<string, string>? Environment { get; init; }
+
+    /// <summary>
+    /// Names of this app's environment variables the process inherits although
+    /// <see cref="McpPluginManager.WithheldEnvironmentVariables"/> lists them (for stdio transport): a server that calls a
+    /// provider with the app's own key. In a plugin file: <c>inheritEnv</c>. The names only, so no key is written in the file.
+    /// </summary>
+    public IReadOnlyList<string>? InheritedEnvironment { get; init; }
 
     /// <summary>
     /// Working directory for the process.
