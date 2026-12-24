@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
-## [Unreleased]
+## [0.103.0] - 2026-12-24
 
 ### Added
 - **A model can ask for a tool that tool retrieval left out: `ToolRetrievalOptions.ToolSearch`** (off by default). A request that did not send the whole
