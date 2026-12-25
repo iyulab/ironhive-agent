@@ -11,6 +11,12 @@ breaking changes, and each one is marked **Breaking** with a migration note.
   inherits every variable of the app, a provider's API key included). It names the variables to leave out and is asked each time a server is started. A
   variable the plugin's own `env` sets is still passed, and so is one it names in the new `inheritEnv` (`McpPluginConfig.InheritedEnvironment`).
 
+### Security
+- **Breaking (observed): a variable the shell tool removes takes its copies with it.** `RemoveEnvironmentVariables` hid a value by name only, so a line
+  such as `BACKUP=${OPENAI_API_KEY}` in a `.env` file the host loaded gave the key to every command. A variable that equals a removed value (8 characters or
+  more) or contains one (16 or more) is removed too; a value that is a folder takes nothing with it. `WithheldEnvironmentVariables` does the same for an MCP
+  server. Migration: name a variable that commands need in the new `ShellToolOptions.KeepEnvironmentVariables`; a server names it in `inheritEnv`.
+
 ## [0.103.0] - 2026-12-24
 
 ### Added

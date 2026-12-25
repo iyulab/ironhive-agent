@@ -21,20 +21,18 @@ internal readonly record struct McpStdioLaunch(
     IReadOnlyDictionary<string, string?> Environment)
 {
     public static McpStdioLaunch Build(McpPluginConfig config, bool windows, string? pathVariable, string? pathExtVariable, string systemDirectory,
-        IEnumerable<string>? withheld = null)
+        IEnumerable<string>? withheld = null, IEnumerable<KeyValuePair<string, string?>>? inherited = null)
     {
         var environment = config.Environment?.ToDictionary(kvp => kvp.Key, kvp => (string?)kvp.Value)
                           ?? new Dictionary<string, string?>();
         // Environment variable names compare the way the operating system compares them.
         var comparison = windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        foreach (var name in withheld ?? [])
+        string[] kept = [.. config.InheritedEnvironment ?? [], .. environment.Keys];
+        string[] hidden = [.. (withheld ?? []).Where(name =>
+            !string.IsNullOrWhiteSpace(name) && !kept.Any(asked => string.Equals(asked, name, comparison)))];
+        foreach (var name in hidden.Concat(EnvironmentCopies.Of(hidden, inherited ?? [], kept, StringComparer.FromComparison(comparison))))
         {
-            if (!string.IsNullOrWhiteSpace(name)
-                && !(config.InheritedEnvironment ?? []).Any(kept => string.Equals(kept, name, comparison))
-                && !environment.Keys.Any(key => string.Equals(key, name, comparison)))
-            {
-                environment[name] = null;
-            }
+            environment[name] = null;
         }
 
         var arguments = config.Arguments?.ToList() ?? [];

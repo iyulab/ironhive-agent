@@ -48,6 +48,16 @@ public sealed class McpWithheldEnvironmentTests : IDisposable
     }
 
     [Fact]
+    public async Task A_copy_of_a_withheld_value_is_withheld_with_it()
+    {
+        Environment.SetEnvironmentVariable(_plain, "from-the-app");
+
+        var seen = await EnvironmentOfServer(() => [_secret]);
+
+        Assert.DoesNotContain(seen, line => line.Contains("from-the-app", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_withheld_variable_the_plugin_sets_itself_is_passed_with_that_value()
     {
         var seen = await EnvironmentOfServer(() => [_secret], new Dictionary<string, string> { [_secret] = "from-the-entry" });

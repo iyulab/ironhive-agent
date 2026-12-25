@@ -56,6 +56,42 @@ public sealed class ExecuteCommandEnvironmentTests : IDisposable
         Assert.Contains("Exit code: 0", path);
     }
 
+    [Theory]
+    [InlineData("{0}")]
+    [InlineData("Server=db;Password={0};")]
+    public async Task A_copy_of_a_removed_value_is_removed_with_it_unless_it_is_kept(string text)
+    {
+        var copy = "IH_COPY_" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        Environment.SetEnvironmentVariable(copy, string.Format(System.Globalization.CultureInfo.InvariantCulture, text, "secret-value-123"));
+        try
+        {
+            var options = new ShellToolOptions { RemoveEnvironmentVariables = [_secretName] };
+            var removed = await new ToolProvider(_dir, options: null, options)
+                .ExecuteCommand(Echo(copy), cancellationToken: TestContext.Current.CancellationToken);
+            var kept = await new ToolProvider(_dir, options: null, options with { KeepEnvironmentVariables = [copy] })
+                .ExecuteCommand(Echo(copy), cancellationToken: TestContext.Current.CancellationToken);
+
+            Assert.DoesNotContain("secret-value-123", removed);
+            Assert.Contains("secret-value-123", kept);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(copy, null);
+        }
+    }
+
+    [Fact]
+    public void A_short_value_or_a_folder_takes_nothing_with_it()
+    {
+        var home = OperatingSystem.IsWindows() ? @"C:\tools\someone" : "/home/someone/files";
+        Dictionary<string, string?> environment = new()
+        {
+            ["FLAG"] = "true", ["OTHER"] = "true", ["HOME_DIR"] = home, ["PATH"] = home + "/bin", ["PIN"] = "12345678", ["ID"] = "id-12345678",
+        };
+
+        Assert.Empty(EnvironmentCopies.Of(["FLAG", "HOME_DIR", "PIN"], environment, [], StringComparer.Ordinal));
+    }
+
     [Fact]
     public async Task Removing_does_not_change_the_host_process_environment()
     {

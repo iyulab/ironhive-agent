@@ -22,8 +22,19 @@ public sealed record ShellToolOptions
     /// Removing a variable hides its value from the command; it does not confine the command, which can still read any
     /// file the host can.
     /// </para>
+    /// <para>
+    /// A variable that holds the value of a removed one under another name is removed with it: a copy made in a <c>.env</c>
+    /// file (<c>BACKUP=${OPENAI_API_KEY}</c>), or a connection string with the password in it. <see cref="KeepEnvironmentVariables"/>
+    /// names the ones to leave. A value under 8 characters, or one that is a folder, takes nothing with it.
+    /// </para>
     /// </remarks>
     public IReadOnlyCollection<string> RemoveEnvironmentVariables { get; init; } = [];
+
+    /// <summary>
+    /// Variables a command gets although they hold the value of a removed one. A name that is itself listed to be removed is
+    /// still removed.
+    /// </summary>
+    public IReadOnlyCollection<string> KeepEnvironmentVariables { get; init; } = [];
 
     /// <summary>
     /// More variables to remove, asked for before each command - for names the host learns after the tools are built, such as

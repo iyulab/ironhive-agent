@@ -81,8 +81,8 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
     /// </summary>
     /// <remarks>
     /// A variable the plugin's own entry sets (<see cref="McpPluginConfig.Environment"/>) is passed with the value written
-    /// there, and one it names in <see cref="McpPluginConfig.InheritedEnvironment"/> is inherited. This hides a value from the server's environment; it
-    /// does not confine the server, which can read any file this process can.
+    /// there, and one it names in <see cref="McpPluginConfig.InheritedEnvironment"/> is inherited. Any other variable that holds a withheld
+    /// value is withheld with it. This hides a value from the server's environment; it does not confine the server, which can read any file this process can.
     /// </remarks>
     public Func<IEnumerable<string>>? WithheldEnvironmentVariables { get; init; }
 
@@ -1157,7 +1157,9 @@ public class McpPluginManager : IMcpPluginManager, IDisposable
         }
 
         // A program named without a folder is looked up on PATH, never in the working folder.
-        var launch = McpStdioLaunch.Build(config, windows, pathVariable, pathExtVariable, systemDirectory, withheld);
+        var launch = McpStdioLaunch.Build(config, windows, pathVariable, pathExtVariable, systemDirectory, withheld,
+            Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>()
+                .Select(variable => KeyValuePair.Create((string)variable.Key, (string?)variable.Value)));
 
         var options = new StdioClientTransportOptions
         {

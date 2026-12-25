@@ -95,6 +95,7 @@ public class ToolProvider
     private readonly FileReadRules? _readRules;
     private readonly string[] _allowedRoots;
     private readonly string[] _removedEnvironmentVariables;
+    private readonly string[] _keptEnvironmentVariables;
     private readonly Func<IEnumerable<string>>? _moreRemovedEnvironmentVariables;
     private readonly BackgroundCommands? _background;
     private readonly Func<bool>? _readsImages;
@@ -127,6 +128,7 @@ public class ToolProvider
     {
         _removedEnvironmentVariables = [.. (shellOptions?.RemoveEnvironmentVariables ?? [])
             .Where(name => !string.IsNullOrWhiteSpace(name))];
+        _keptEnvironmentVariables = [.. shellOptions?.KeepEnvironmentVariables ?? []];
         _moreRemovedEnvironmentVariables = shellOptions?.MoreEnvironmentVariablesToRemove;
         _background = shellOptions?.Background;
         _readsImages = options?.ReadsImages;
@@ -1060,8 +1062,10 @@ public class ToolProvider
         }
 
         // The child starts from a copy of this process's environment; what the host keeps for itself is taken out of it.
-        foreach (var name in _removedEnvironmentVariables.Concat(
-            (_moreRemovedEnvironmentVariables?.Invoke() ?? []).Where(name => !string.IsNullOrWhiteSpace(name))))
+        string[] removed = [.. _removedEnvironmentVariables,
+            .. (_moreRemovedEnvironmentVariables?.Invoke() ?? []).Where(name => !string.IsNullOrWhiteSpace(name))];
+        var names = isWindows ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        foreach (var name in removed.Concat(EnvironmentCopies.Of(removed, processInfo.Environment, _keptEnvironmentVariables, names)))
         {
             processInfo.Environment.Remove(name);
         }
