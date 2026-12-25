@@ -125,6 +125,28 @@ public static class McpSignInTokens
 /// <summary>The tokens of one server in one file that only the current user reads.</summary>
 internal sealed class McpFileTokenCache(string path) : ITokenCache
 {
+    // A write takes milliseconds: a temporary file this old belongs to a process that ended in the middle of one.
+    private static readonly TimeSpan Abandoned = TimeSpan.FromMinutes(10);
+
+    // They hold tokens like the file itself.
+    private static void RemoveAbandoned(string path)
+    {
+        try
+        {
+            foreach (var file in new DirectoryInfo(Path.GetDirectoryName(path)!).EnumerateFiles(Path.GetFileName(path) + ".*.tmp"))
+            {
+                if (DateTime.UtcNow - file.LastWriteTimeUtc > Abandoned)
+                {
+                    file.Delete();
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The next write tries again.
+        }
+    }
+
     // One lock per file in this process, whichever transport holds the cache. Small files, read and written whole.
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lock> Gates = new(StringComparer.Ordinal);
 
@@ -281,6 +303,8 @@ internal sealed class McpFileTokenCache(string path) : ITokenCache
                 {
                     // The write's own outcome stands.
                 }
+
+                RemoveAbandoned(path);
             }
         }
 

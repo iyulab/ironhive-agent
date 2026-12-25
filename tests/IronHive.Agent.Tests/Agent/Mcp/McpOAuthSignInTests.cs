@@ -546,6 +546,26 @@ public sealed class McpOAuthSignInTests : IDisposable
     }
 
     [Fact]
+    public async Task ATokenFileWrite_RemovesWhatAWriteThatNeverEndedLeft()
+    {
+        Directory.CreateDirectory(_tokens);
+        var path = Path.Combine(_tokens, "hub.json");
+        string abandoned = path + ".1.tmp", underWay = path + ".2.tmp", anothers = Path.Combine(_tokens, "other.json.3.tmp");
+        foreach (var file in new[] { abandoned, underWay, anothers })
+        {
+            await File.WriteAllTextAsync(file, "{}", TestContext.Current.CancellationToken);
+        }
+
+        File.SetLastWriteTimeUtc(abandoned, DateTime.UtcNow.AddHours(-1));
+        File.SetLastWriteTimeUtc(anothers, DateTime.UtcNow.AddHours(-1));
+
+        await new McpFileTokenCache(path).StoreTokensAsync(
+            new ModelContextProtocol.Authentication.TokenContainer { AccessToken = "a", TokenType = "Bearer", ObtainedAt = DateTimeOffset.UtcNow }, TestContext.Current.CancellationToken);
+
+        Directory.GetFiles(_tokens).Should().BeEquivalentTo([path, underWay, anothers]);
+    }
+
+    [Fact]
     public async Task ATokenFileThatIsNotOurs_IsNoSignIn_AndTwoCachesOfOneFileKeepItWhole()
     {
         var path = McpSignInTokens.PathFor(_tokens, Url);

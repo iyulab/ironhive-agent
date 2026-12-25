@@ -17,6 +17,9 @@ breaking changes, and each one is marked **Breaking** with a migration note.
   more) or contains one (16 or more) is removed too; a value that is a folder takes nothing with it. `WithheldEnvironmentVariables` does the same for an MCP
   server. Migration: name a variable that commands need in the new `ShellToolOptions.KeepEnvironmentVariables`; a server names it in `inheritEnv`.
 
+### Fixed
+- **A temporary file with a sign-in's tokens does not stay behind** when the process ended while it was writing them: the next write of that sign-in removes it.
+
 ## [0.103.0] - 2026-12-24
 
 ### Added
