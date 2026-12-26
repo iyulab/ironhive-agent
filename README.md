@@ -1014,6 +1014,10 @@ names the delegate that asked when the call comes from a delegated run (`Delegat
 `DelegationScope.Enter(name)` around the run; nested delegation reports the innermost agent), and is null for the
 session's own calls — a delegated agent's tools go through the same approval path, and this is how the person can tell who
 wants to run them. A host with its own delegation tool enters `DelegationScope` the same way.
+`ApprovalRequest.DeclaredHints` is what the tool's MCP server says about it (read-only, destructive, idempotent, reaches
+outside) — null where the server said nothing, never the protocol's default. Show it to the person; it is the server's claim,
+so it is a reason to ask, not a reason to allow. `ToolInvocationHints.GetDeclaredHints(tool)` reads the same when you build
+your own policy.
 
 Steps registered after the gate run only for calls it let through. The Ironbees adapter (`ChatClientFrameworkAdapter`,
 `IronHive.Agent.Ironbees`) runs its own tool loop through the same pipeline, so a verdict means the same thing on both

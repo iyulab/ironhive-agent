@@ -79,6 +79,7 @@ public sealed class ApprovalGateMiddleware : IToolInvocationMiddleware
             context.Arguments,
             context.CallContent?.CallId,
             token => _proposals.GetProposalAsync(context, token),
+            ToolInvocationHints.GetDeclaredHints(context.Function),
             cancellationToken);
         if (!decision.ShouldProceed)
         {

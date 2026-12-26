@@ -1,3 +1,5 @@
+using IronHive.Agent.Invocation;
+
 namespace IronHive.Agent.Mode;
 
 /// <summary>
@@ -70,6 +72,13 @@ public record ApprovalRequest
     /// (<see cref="ModelAuthoredProposal"/>).
     /// </summary>
     public ModelAuthoredProposal? ModelProposal { get; init; }
+
+    /// <summary>
+    /// What the tool's MCP server says the tool does (read-only, destructive, idempotent, reaches outside) - null for a tool
+    /// that is not an MCP server's or whose server says nothing. For the person to read: it changes no verdict, and nothing
+    /// verified it.
+    /// </summary>
+    public DeclaredToolHints? DeclaredHints { get; init; }
 }
 
 /// <summary>

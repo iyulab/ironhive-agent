@@ -1,3 +1,4 @@
+using IronHive.Agent.Invocation;
 using IronHive.Agent.Permissions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -76,11 +77,25 @@ public sealed partial class ApprovalGate
     /// (<see cref="ApprovalRequest.ModelProposal"/>). A proposal changes nothing about the verdict or the outcome; one that
     /// throws (other than by cancellation) is logged and the approver is asked without it.
     /// </summary>
+    public ValueTask<GateDecision> DecideAsync(
+        string toolName,
+        IDictionary<string, object?>? arguments,
+        string? callId,
+        Func<CancellationToken, ValueTask<ModelAuthoredProposal?>>? proposal,
+        CancellationToken cancellationToken) =>
+        DecideAsync(toolName, arguments, callId, proposal, declaredHints: null, cancellationToken);
+
+    /// <summary>
+    /// As the overload with a proposal, and <paramref name="declaredHints"/> - what the tool's MCP server says about it
+    /// (<see cref="ToolInvocationHints.GetDeclaredHints"/>) - is passed to the approver
+    /// (<see cref="ApprovalRequest.DeclaredHints"/>). It changes nothing about the verdict.
+    /// </summary>
     public async ValueTask<GateDecision> DecideAsync(
         string toolName,
         IDictionary<string, object?>? arguments,
         string? callId,
         Func<CancellationToken, ValueTask<ModelAuthoredProposal?>>? proposal,
+        DeclaredToolHints? declaredHints,
         CancellationToken cancellationToken)
     {
         if (_modes is { CurrentMode: AgentMode.Planning } && !_modeFilter!.IsToolPermitted(toolName, AgentMode.Planning))
@@ -118,6 +133,7 @@ public sealed partial class ApprovalGate
                     Description = risk.ApprovalPrompt ?? risk.Reason,
                     CallId = callId,
                     DelegatedBy = Delegation.DelegationScope.AgentName,
+                    DeclaredHints = declaredHints,
                     ModelProposal = await ReadProposalAsync(proposal, toolName, cancellationToken)
                 }, cancellationToken);
 

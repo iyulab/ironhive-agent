@@ -74,6 +74,29 @@ public static class ToolInvocationHints
     }
 
     /// <summary>
+    /// What the MCP server of <paramref name="tool"/> says about it, or <c>null</c> when the tool does not come from an MCP
+    /// server or the server says nothing. A wrapped MCP tool still answers. Unlike <see cref="IsReadOnly"/>, a declaration the
+    /// host made (<see cref="WithReadOnly"/>) is not in it.
+    /// </summary>
+    public static DeclaredToolHints? GetDeclaredHints(AITool tool)
+    {
+        ArgumentNullException.ThrowIfNull(tool);
+        if (tool.GetService<ModelContextProtocol.Client.McpClientTool>()?.ProtocolTool.Annotations is not { } annotations)
+        {
+            return null;
+        }
+
+        var hints = new DeclaredToolHints
+        {
+            ReadOnly = annotations.ReadOnlyHint,
+            Destructive = annotations.DestructiveHint,
+            Idempotent = annotations.IdempotentHint,
+            OpenWorld = annotations.OpenWorldHint,
+        };
+        return hints == new DeclaredToolHints() ? null : hints;
+    }
+
+    /// <summary>
     /// Returns <paramref name="tool"/> declaring whether calling it can change anything. The returned tool invokes and
     /// describes itself exactly as <paramref name="tool"/> does.
     /// </summary>
