@@ -12,7 +12,7 @@ namespace IronHive.Agent.Invocation;
 /// <see cref="ToolInvocationHints"/>) returned on <see cref="ToolInvocationOptions.MaxRepeatedResults"/> − 1 earlier
 /// visits — each visit separated from the last by other calls — the model receives a <see cref="ToolCallRefusal"/>
 /// (<see cref="ToolCallRefusalKind.RepeatedResult"/>) in its place. The <see cref="ToolInvocationOptions.MaxRefusedRepeats"/>-th
-/// refusal of the same call ends the request (<see cref="FunctionInvocationContext.Terminate"/>) and says why.
+/// refusal of the same call, or the same number of such refusals in a row whatever the calls, ends the request (<see cref="FunctionInvocationContext.Terminate"/>) and says why.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -118,7 +118,15 @@ public sealed partial class RepeatedResultGuardMiddleware : IToolInvocationMiddl
             return result;
         }
 
-        if (_options.MaxRefusedRepeats <= 0 || refused + 1 < _options.MaxRefusedRepeats)
+        // A model that rotates through several reads is told once, not once per read: refusals right before this one count
+        // whichever call they were for.
+        var inARow = 0;
+        while (inARow < completed.Count && IsRefusedReRead(completed[completed.Count - 1 - inARow].Result))
+        {
+            inARow++;
+        }
+
+        if (_options.MaxRefusedRepeats <= 0 || Math.Max(refused, inARow) + 1 < _options.MaxRefusedRepeats)
         {
             LogRefused(_logger, name, visits);
             return new ToolCallRefusal(

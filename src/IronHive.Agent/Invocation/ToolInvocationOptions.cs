@@ -25,7 +25,7 @@ public sealed class ToolInvocationOptions
 
     /// <summary>
     /// How many times a repetition guard refuses the same call before it ends the request: in a row for the repeated-call
-    /// guard, and since the content last changed for the repeated-result guard
+    /// guard, and since the content last changed for the repeated-result guard, which also counts refusals in a row of different calls
     /// (<c>FunctionInvocationContext.Terminate</c>; the turn ends as <c>TurnStopReason.ToolTerminated</c> on a
     /// <see cref="IronHive.Agent.Mode.ToolCallRefusal"/> of that guard's kind). A model that keeps re-issuing a
     /// refused call is stuck; without this it spends the rest of the step budget on refusals and the turn ends as a step

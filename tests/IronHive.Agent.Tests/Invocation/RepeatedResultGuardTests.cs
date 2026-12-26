@@ -71,6 +71,20 @@ public class RepeatedResultGuardTests
     }
 
     [Fact]
+    public async Task Rotating_on_to_the_next_re_read_after_a_refusal_ends_the_request()
+    {
+        var (loop, mock, _) = Build(new ToolInvocationOptions(), m =>
+        {
+            Read(Read(Read(Read(Read(Read(m, "1"), "2"), "1"), "2"), "1"), "2").EnqueueResponse("never reached");
+        });
+
+        var response = await loop.RunAsync("extract every part", Ct);
+
+        response.StopReason.Should().Be(TurnStopReason.ToolTerminated);
+        mock.ReceivedMessages.Should().HaveCount(6, "part 1 is refused on its third visit, and part 2 right after it ends the request");
+    }
+
+    [Fact]
     public async Task With_MaxRefusedRepeats_0_re_reads_are_refused_without_ending_the_request()
     {
         var (loop, _, _) = Build(new ToolInvocationOptions { MaxRefusedRepeats = 0 }, m =>
