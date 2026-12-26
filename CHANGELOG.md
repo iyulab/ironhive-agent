@@ -10,6 +10,9 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 - **An approval request says what the tool's MCP server declares about it: `ApprovalRequest.DeclaredHints`** (read-only, destructive, idempotent, reaches
   outside; `null` where the server says nothing). `ToolInvocationHints.GetDeclaredHints(tool)` reads the same for any tool. It informs the person and changes
   no verdict.
+- **An approval service can say that it had nobody to ask: `ApprovalResult.NobodyToAsk(reason)`.** The call is refused as
+  `ToolCallRefusalKind.ApprovalUnavailable`, so a program reading the run does not take it for a person's «no» (`Rejected`), which was the only answer such a
+  service could give. The message of that kind now begins «Approval required but there is nobody to ask:».
 - **An app can start its stdio MCP servers without its own credentials: `McpPluginManager.WithheldEnvironmentVariables`** (unset by default: a server
   inherits every variable of the app, a provider's API key included). It names the variables to leave out and is asked each time a server is started. A
   variable the plugin's own `env` sets is still passed, and so is one it names in the new `inheritEnv` (`McpPluginConfig.InheritedEnvironment`).

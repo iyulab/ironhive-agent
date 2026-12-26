@@ -1007,7 +1007,9 @@ To leave a tool the rules can never let through out of what the model is offered
 arguments; one path or command that may be allowed or asked about makes it `false`.
 An `Ask` verdict with **no approval service registered is refused**, not passed through — a gate that
 lets "ask" through when nobody can be asked is a silent no-op. Either register an
-`IHumanApprovalService`, set the rule (or `DefaultAction`) to `Allow`, or leave the gate out. Remembering an
+`IHumanApprovalService`, set the rule (or `DefaultAction`) to `Allow`, or leave the gate out. A service that finds nobody to
+ask (no terminal, no connected client) returns `ApprovalResult.NobodyToAsk(reason)`: the call is refused as
+`ApprovalUnavailable`, which a reader can tell from a person's «no» (`Rejected`). Remembering an
 `ApprovalResult.AlwaysApprove` answer is the service's job; the gate asks every time. An approver that judges one act at a time (a classifier or judge model answering for a person) returns `ApprovalResult.ApproveThisCallOnly()` (`ApprovalResult.ThisCallOnly`): its yes covers that call only, and a policy wrapped around the service must not widen it to the calls that follow. `ApprovalRequest.CallId` carries the
 call's id, so an approver on a wire can pair its request with the call's start and end events. `ApprovalRequest.DelegatedBy`
 names the delegate that asked when the call comes from a delegated run (`DelegationTools` enters

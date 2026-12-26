@@ -188,7 +188,7 @@ public class ApprovalGateMiddlewareTests
 
         Assert.Equal(0, probe.Invocations);
         Assert.False(response.ToolCalls[0].Success);
-        Assert.Contains("no approval service is configured", response.ToolCalls[0].Result);
+        Assert.Contains("there is nobody to ask", response.ToolCalls[0].Result);
     }
 
     [Fact]

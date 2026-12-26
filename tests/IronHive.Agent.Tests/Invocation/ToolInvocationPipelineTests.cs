@@ -695,7 +695,7 @@ public class ToolInvocationPipelineTests
 
         probe.Invocations.Should().Be(0);
         response.ToolCalls[0].Success.Should().BeFalse();
-        response.ToolCalls[0].Result.Should().Contain("no approval service is configured");
+        response.ToolCalls[0].Result.Should().Contain("there is nobody to ask");
     }
 
     [Fact]

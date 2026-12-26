@@ -8,7 +8,7 @@ public enum ToolCallRefusalKind
     /// <summary>The permission rules said <c>Deny</c>.</summary>
     Denied,
 
-    /// <summary>The rules said <c>Ask</c> and there was no <see cref="IHumanApprovalService"/> to ask.</summary>
+    /// <summary>The rules said <c>Ask</c> and there was nobody to ask: no <see cref="IHumanApprovalService"/>, or one that answered <see cref="ApprovalResult.Unavailable"/>.</summary>
     ApprovalUnavailable,
 
     /// <summary>The rules said <c>Ask</c> and the approver said no.</summary>
@@ -71,7 +71,7 @@ public sealed record ToolCallRefusal(ToolCallRefusalKind Kind, string Reason)
     public string Message => Kind switch
     {
         ToolCallRefusalKind.Denied => $"Permission denied: {Reason}",
-        ToolCallRefusalKind.ApprovalUnavailable => $"Approval required but no approval service is configured: {Reason}",
+        ToolCallRefusalKind.ApprovalUnavailable => $"Approval required but there is nobody to ask: {Reason}",
         ToolCallRefusalKind.Rejected => $"Approval rejected: {Reason}",
         ToolCallRefusalKind.ResultWithheld => $"Tool result withheld by guard: {Reason}",
         ToolCallRefusalKind.InvalidArguments => $"Tool call not run: {Reason}",

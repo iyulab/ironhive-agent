@@ -144,6 +144,13 @@ public sealed partial class ApprovalGate
                         ToolCallRefusalKind.AwaitingApproval, result.RejectionReason ?? "no answer yet"));
                 }
 
+                if (result is { Unavailable: true, Approved: false })
+                {
+                    LogNobodyToAsk(_logger, toolName);
+                    return GateDecision.Refuse(new ToolCallRefusal(
+                        ToolCallRefusalKind.ApprovalUnavailable, result.RejectionReason ?? risk.Reason ?? toolName));
+                }
+
                 if (!result.Approved)
                 {
                     var hasReason = !string.IsNullOrWhiteSpace(result.RejectionReason);
@@ -191,6 +198,9 @@ public sealed partial class ApprovalGate
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Tool {ToolName} requires approval but no IHumanApprovalService is configured; refusing")]
     private static partial void LogNoApprovalService(ILogger logger, string toolName);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Tool {ToolName} requires approval but the approver has nobody to ask; refusing")]
+    private static partial void LogNobodyToAsk(ILogger logger, string toolName);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Tool {ToolName} rejected by the operator (reason given: {HasReason})")]
     private static partial void LogRejected(ILogger logger, string toolName, bool hasReason);

@@ -123,6 +123,13 @@ public record ApprovalResult
     public bool Deferred { get; init; }
 
     /// <summary>
+    /// The approver had nobody to ask - no terminal, no connected client - so nobody decided: the call does not run and the
+    /// refusal is <see cref="ToolCallRefusalKind.ApprovalUnavailable"/>, not <see cref="ToolCallRefusalKind.Rejected"/>.
+    /// <see cref="Approved"/> is false. <see cref="RejectionReason"/> says why nobody could be asked.
+    /// </summary>
+    public bool Unavailable { get; init; }
+
+    /// <summary>
     /// Creates an approved result.
     /// </summary>
     public static ApprovalResult Approve(bool alwaysApprove = false) => new()
@@ -146,6 +153,17 @@ public record ApprovalResult
     public static ApprovalResult Reject(string? reason = null) => new()
     {
         Approved = false,
+        RejectionReason = reason
+    };
+
+    /// <summary>
+    /// Creates a result for a request nobody could be asked about (<see cref="Unavailable"/>).
+    /// </summary>
+    /// <param name="reason">Why nobody could be asked.</param>
+    public static ApprovalResult NobodyToAsk(string? reason = null) => new()
+    {
+        Approved = false,
+        Unavailable = true,
         RejectionReason = reason
     };
 

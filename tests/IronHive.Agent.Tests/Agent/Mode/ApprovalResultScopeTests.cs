@@ -51,4 +51,29 @@ public class ApprovalResultScopeTests
 
         await approval.Received(2).RequestApprovalAsync(Arg.Any<ApprovalRequest>(), Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public async Task AnApproverWithNobodyToAsk_IsNotAPersonsNo()
+    {
+        var unasked = await RefusalFor(ApprovalResult.NobodyToAsk("no terminal"));
+        var refused = await RefusalFor(ApprovalResult.Reject("no terminal"));
+
+        Assert.Equal(ToolCallRefusalKind.ApprovalUnavailable, unasked.Kind);
+        Assert.Equal("Approval required but there is nobody to ask: no terminal", unasked.Message);
+        Assert.Equal(ToolCallRefusalKind.Rejected, refused.Kind);
+    }
+
+    private static async Task<ToolCallRefusal> RefusalFor(ApprovalResult answer)
+    {
+        var policy = Substitute.For<IToolCallPolicy>();
+        policy.Evaluate(Arg.Any<string>(), Arg.Any<IDictionary<string, object?>?>())
+            .Returns(new RiskAssessment { IsRisky = true, Verdict = PermissionAction.Ask, Reason = "writes a file" });
+        var approval = Substitute.For<IHumanApprovalService>();
+        approval.RequestApprovalAsync(Arg.Any<ApprovalRequest>(), Arg.Any<CancellationToken>()).Returns(answer);
+
+        var decision = await new ApprovalGate(policy, approval).DecideAsync("write_file", null, Ct);
+
+        Assert.False(decision.ShouldProceed);
+        return decision.Refusal!;
+    }
 }

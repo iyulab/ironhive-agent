@@ -268,7 +268,7 @@ public class ChatClientFrameworkAdapterTests
         Assert.Equal("Could not write", response);
         Assert.False(executed);
         var toolResult = mockClient.ReceivedMessages[1].SelectMany(m => m.Contents.OfType<FunctionResultContent>()).Single();
-        Assert.Contains("no approval service is configured", toolResult.Result!.ToString());
+        Assert.Contains("there is nobody to ask", toolResult.Result!.ToString());
     }
 
     [Fact]
