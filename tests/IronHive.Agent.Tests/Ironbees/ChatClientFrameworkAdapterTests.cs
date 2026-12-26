@@ -116,6 +116,40 @@ public class ChatClientFrameworkAdapterTests
         Assert.Equal("Tool result processed!", response);
     }
 
+    // The guards count the refusals they find in the conversation, so the adapter must record a refusal as one.
+    [Theory]
+    [InlineData(false)] // the same call in a row
+    [InlineData(true)] // the same call on separate visits
+    public async Task RunAsync_ModelRepeatsARefusedCall_EndsBeforeTheTurnLimit(bool otherCallsBetween)
+    {
+        var mockClient = new MockChatClient();
+        for (var i = 0; i < 20; i++)
+        {
+            if (otherCallsBetween && i % 2 == 1)
+            {
+                mockClient.EnqueueToolCallResponse("Note", $$"""{"text":"{{i}}"}""");
+            }
+            else
+            {
+                mockClient.EnqueueToolCallResponse("Read", """{"path":"a"}""");
+            }
+        }
+
+        var adapter = new ChatClientFrameworkAdapter(
+            _ => mockClient,
+            toolsFactory: () =>
+            [
+                AIFunctionFactory.Create((string path) => "content of " + path, "Read"),
+                AIFunctionFactory.Create((string text) => "noted " + text, "Note"),
+            ],
+            toolInvocationPipeline: ToolInvocationPipeline.CreateDefault(new ToolInvocationOptions()));
+        var agent = await adapter.CreateAgentAsync(CreateTestConfig(), TestContext.Current.CancellationToken);
+
+        await adapter.RunAsync(agent, "read it", TestContext.Current.CancellationToken);
+
+        Assert.InRange(mockClient.ReceivedMessages.Count, 5, 7);
+    }
+
     [Fact]
     public async Task RunAsync_WithTools_RespectsMaxTurns()
     {

@@ -4,6 +4,7 @@ using Ironbees.Core.Streaming;
 using IronHive.Agent.Context;
 using IronHive.Agent.Delegation;
 using IronHive.Agent.Invocation;
+using IronHive.Agent.Mode;
 using Microsoft.Extensions.AI;
 
 namespace IronHive.Agent.Ironbees;
@@ -471,7 +472,13 @@ public class ChatClientFrameworkAdapter : ILLMFrameworkAdapter
                     result = await _pipeline.InvokeAsync(context, cancellationToken);
                 }
 
-                toolResults.Add(new FunctionResultContent(functionCall.CallId, result is null ? "null" : ToolResultText.Of(result)));
+                // A refusal stays itself: the loop guards read the conversation and count refusals by their type.
+                toolResults.Add(new FunctionResultContent(functionCall.CallId, result switch
+                {
+                    null => "null",
+                    ToolCallRefusal refusal => refusal,
+                    _ => ToolResultText.Of(result),
+                }));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
