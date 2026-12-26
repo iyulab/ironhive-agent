@@ -53,23 +53,56 @@ public class RepeatedResultGuardTests
         mock.EnqueueToolCallResponse("read_part", $$"""{"part":"{{part}}"}""");
 
     [Fact]
-    public async Task Re_reading_in_rotation_ends_the_request_on_the_third_visit_with_the_cause()
+    public async Task Re_reading_in_rotation_is_refused_on_the_third_visit_and_the_model_can_go_on()
     {
-        // The thrash shape: each new read pushed the other out, so the model rotates 1 → 2 → 1 → 2 → 1.
-        var (loop, mock, doc) = Build(new ToolInvocationOptions(), m =>
+        var (loop, _, _) = Build(new ToolInvocationOptions(), m =>
         {
-            Read(Read(Read(Read(Read(m, "1"), "2"), "1"), "2"), "1").EnqueueResponse("never requested");
+            Read(Read(Read(Read(Read(m, "1"), "2"), "1"), "2"), "1").EnqueueResponse("done with what I have");
         });
 
         var response = await loop.RunAsync("extract every part", Ct);
 
-        doc.Reads.Should().Be(5);
-        mock.ReceivedMessages.Should().HaveCount(5); // the model is not asked again after the fifth read
+        response.StopReason.Should().Be(TurnStopReason.Completed);
+        response.Content.Should().Be("done with what I have");
+        var refusal = loop.History.SelectMany(m => m.Contents.OfType<FunctionResultContent>()).Select(r => r.Result)
+            .OfType<ToolCallRefusal>().Should().ContainSingle().Subject;
+        refusal.Kind.Should().Be(ToolCallRefusalKind.RepeatedResult);
+        refusal.Message.Should().Contain("'read_part'").And.Contain("already returned this same result 2 times").And.Contain("next step");
+    }
+
+    [Fact]
+    public async Task With_MaxRefusedRepeats_0_re_reads_are_refused_without_ending_the_request()
+    {
+        var (loop, _, _) = Build(new ToolInvocationOptions { MaxRefusedRepeats = 0 }, m =>
+        {
+            Read(Read(Read(Read(Read(Read(Read(m, "1"), "2"), "1"), "2"), "1"), "1"), "1").EnqueueResponse("done");
+        });
+
+        var response = await loop.RunAsync("extract every part", Ct);
+
+        response.StopReason.Should().Be(TurnStopReason.Completed);
+        loop.History.SelectMany(m => m.Contents.OfType<FunctionResultContent>()).Select(r => r.Result)
+            .OfType<ToolCallRefusal>().Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task A_re_read_after_its_refusal_ends_the_request_with_the_cause()
+    {
+        // The thrash shape: each new read pushed the other out, so the model rotates 1 → 2 → 1 → 2 → 1. The read right after
+        // the refusal is not a continued visit that runs again.
+        var (loop, mock, _) = Build(new ToolInvocationOptions(), m =>
+        {
+            Read(Read(Read(Read(Read(Read(m, "1"), "2"), "1"), "2"), "1"), "1").EnqueueResponse("never requested");
+        });
+
+        var response = await loop.RunAsync("extract every part", Ct);
+
+        mock.ReceivedMessages.Should().HaveCount(6); // the model is not asked again after the second refusal
         response.StopReason.Should().Be(TurnStopReason.ToolTerminated);
         var refusal = loop.History[^1].Contents.OfType<FunctionResultContent>().Single().Result
             .Should().BeOfType<ToolCallRefusal>().Subject;
         refusal.Kind.Should().Be(ToolCallRefusalKind.RepeatedResult);
-        refusal.Message.Should().Contain("'read_part'").And.Contain("3 times").And.Contain("ObservationMaskingProtectedTokens");
+        refusal.Message.Should().Contain("'read_part'").And.Contain("4 times").And.Contain("ObservationMaskingProtectedTokens");
     }
 
     [Fact]
@@ -124,7 +157,7 @@ public class RepeatedResultGuardTests
     {
         // One conversation: the first request visits part one twice (part two between); the second asks again and reads it
         // once. That read is the request's first visit, not the conversation's third — the same reads inside one request
-        // end it (Re_reading_in_rotation_ends_the_request_on_the_third_visit_with_the_cause).
+        // end it (Re_reading_in_rotation_is_refused_on_the_third_visit_and_the_model_can_go_on).
         var (loop, _, doc) = Build(new ToolInvocationOptions(), m =>
         {
             Read(Read(Read(Read(m, "1"), "2"), "1"), "2").EnqueueResponse("first answer");

@@ -24,13 +24,25 @@ public sealed class ToolInvocationOptions
     public int MaxRepeatedCalls { get; set; } = 3;
 
     /// <summary>
-    /// How many times in a row the repeated-call guard refuses the same call before it ends the request
+    /// How many times a repetition guard refuses the same call before it ends the request: in a row for the repeated-call
+    /// guard, and since the content last changed for the repeated-result guard
     /// (<c>FunctionInvocationContext.Terminate</c>; the turn ends as <c>TurnStopReason.ToolTerminated</c> on a
-    /// <see cref="IronHive.Agent.Mode.ToolCallRefusal"/> of kind <c>RepeatedCall</c>). A model that keeps re-issuing a
+    /// <see cref="IronHive.Agent.Mode.ToolCallRefusal"/> of that guard's kind). A model that keeps re-issuing a
     /// refused call is stuck; without this it spends the rest of the step budget on refusals and the turn ends as a step
     /// limit, which reads as "the task was too big". 0 keeps refusing without ending the request. Default: 2.
     /// </summary>
     public int MaxRefusedRepeats { get; set; } = 2;
+
+    /// <summary>
+    /// The reasoning level of the one request that follows a refusal for repeating (<c>RepeatedCall</c> or
+    /// <c>RepeatedResult</c>), when the request's own level is lower; the request after it goes back to its own level. A model
+    /// that runs with reasoning off or low and is stuck on a call tends to make it again whatever the refusal says, and to
+    /// find the cause when it may think. Applies only to a request that sets a level
+    /// (<see cref="Microsoft.Extensions.AI.ChatOptions.Reasoning"/>). Whether a level can change inside a tool loop is the
+    /// provider's: servers with an OpenAI-compatible API take it. Applies under
+    /// <c>UseToolInvocationPipeline</c>, not to a loop that runs the pipeline itself. Null (the default): the level never changes.
+    /// </summary>
+    public Microsoft.Extensions.AI.ReasoningEffort? ReasoningWhenRepeating { get; set; }
 
     /// <summary>
     /// How many times in a row the same tool may fail with the same error before the request is ended
@@ -46,13 +58,13 @@ public sealed class ToolInvocationOptions
 
     /// <summary>
     /// On how many separate visits the same tool may return the same result to identical arguments (or to the same target,
-    /// for a tool that declares target arguments) before the request is
-    /// ended (<c>FunctionInvocationContext.Terminate</c>; the turn ends as <c>TurnStopReason.ToolTerminated</c> on a
-    /// <see cref="IronHive.Agent.Mode.ToolCallRefusal"/> of kind <c>RepeatedResult</c>). A visit is a run of identical
+    /// for a tool that declares target arguments) before the model receives a
+    /// <see cref="IronHive.Agent.Mode.ToolCallRefusal"/> of kind <c>RepeatedResult</c> in place of it;
+    /// <see cref="MaxRefusedRepeats"/> such refusals end the request. A visit is a run of identical
     /// calls with other calls before it; consecutive identical calls are the repeated-call guard's. A model that keeps
     /// coming back for content it already has is usually re-reading what masking pushed out — the working set does not
     /// fit <c>CompactionConfig.ObservationMaskingProtectedTokens</c> — and once it stops re-reading it writes from memory.
-    /// A re-read whose result changed does not count. 0 turns the guard off. Default: 3.
+    /// A re-read whose result changed starts the count again. 0 turns the guard off. Default: 3.
     /// </summary>
     public int MaxRepeatedResults { get; set; } = 3;
 

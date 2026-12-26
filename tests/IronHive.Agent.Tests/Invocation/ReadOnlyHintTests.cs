@@ -76,7 +76,7 @@ public class ReadOnlyHintTests
         response.StopReason.Should().Be(TurnStopReason.Completed);
     }
 
-    // Positive control: the same loop with an undeclared check is what the guard stopped on the third run.
+    // Positive control: with an undeclared check the guard refuses the third result and ends the request on the fourth.
     [Fact]
     public async Task The_same_loop_with_an_undeclared_check_is_stopped_as_a_repeated_result()
     {
@@ -84,7 +84,7 @@ public class ReadOnlyHintTests
 
         var response = await loop.RunAsync("prove it", Ct);
 
-        workspace.Checks.Should().Be(3);
+        workspace.Checks.Should().Be(4);
         response.StopReason.Should().Be(TurnStopReason.ToolTerminated);
         loop.History.SelectMany(m => m.Contents.OfType<FunctionResultContent>()).Last().Result
             .Should().BeOfType<ToolCallRefusal>().Which.Kind.Should().Be(ToolCallRefusalKind.RepeatedResult);

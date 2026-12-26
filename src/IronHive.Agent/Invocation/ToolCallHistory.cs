@@ -28,7 +28,7 @@ internal static class ToolCallHistory
         var start = 0;
         for (var i = all.Count - 1; i >= 0; i--)
         {
-            if (all[i].Role == ChatRole.User && !Context.ContextManager.IsInjected(all[i]) && !Loop.SteerInbox.IsSteer(all[i]))
+            if (StartsRequest(all[i]))
             {
                 start = i + 1;
                 break;
@@ -59,6 +59,10 @@ internal static class ToolCallHistory
 
         return completed;
     }
+
+    /// <summary>Whether the message is the user's own, which starts a request, and not one added while a request ran.</summary>
+    public static bool StartsRequest(ChatMessage message) =>
+        message.Role == ChatRole.User && !Context.ContextManager.IsInjected(message) && !Loop.SteerInbox.IsSteer(message);
 
     /// <summary>The result as the model sees it, as comparable text: a JSON string unwrapped, other JSON as written, anything else serialized.</summary>
     public static string ResultText(object? result) => result switch

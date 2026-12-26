@@ -10,6 +10,14 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 - **An app can start its stdio MCP servers without its own credentials: `McpPluginManager.WithheldEnvironmentVariables`** (unset by default: a server
   inherits every variable of the app, a provider's API key included). It names the variables to leave out and is asked each time a server is started. A
   variable the plugin's own `env` sets is still passed, and so is one it names in the new `inheritEnv` (`McpPluginConfig.InheritedEnvironment`).
+- **A model stuck on one call can think about it: `ToolInvocationOptions.ReasoningWhenRepeating`** (off by default). The one request after a repetition
+  refusal runs at that reasoning level when its own level is lower, and the next goes back. For a model that runs with reasoning off, a refusal alone often
+  changes nothing. It applies to requests that set a level.
+
+### Changed
+- **Breaking (observed): coming back for the same result a third time is refused once before it ends the request.** The model reads that it already has the
+  result and can go on; the second refusal (`MaxRefusedRepeats`) ends the request as before. Migration: `MaxRefusedRepeats = 1` ends it at once, for the
+  repeated-call guard too.
 
 ### Security
 - **Breaking (observed): a variable the shell tool removes takes its copies with it.** `RemoveEnvironmentVariables` hid a value by name only, so a line
@@ -18,6 +26,11 @@ breaking changes, and each one is marked **Breaking** with a migration note.
   server. Migration: name a variable that commands need in the new `ShellToolOptions.KeepEnvironmentVariables`; a server names it in `inheritEnv`.
 
 ### Fixed
+- **Re-reading a file after each edit no longer ends a request when the edits flip it between two contents.** The repeated-result guard counted every
+  earlier read with the same content, so read, edit, read, undo, read ended the request on the third match with advice about masking. It now counts only
+  the reads since the content last changed.
+- **A model stuck on a refused call in an Ironbees agent is stopped.** `ChatClientFrameworkAdapter` recorded a refusal as plain text, so
+  `MaxRefusedRepeats` never counted one and the agent repeated the call to its turn limit.
 - **A temporary file with a sign-in's tokens does not stay behind** when the process ended while it was writing them: the next write of that sign-in removes it.
 
 ## [0.103.0] - 2026-12-24

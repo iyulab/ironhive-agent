@@ -73,7 +73,7 @@ public static class ToolInvocationPipelineChatClientBuilderExtensions
         // A call to a tool the request did not offer goes through the pipeline too (UnknownToolCalls): the recorder beneath
         // the client notes its name, and the client's additional tools offer a stand-in for it.
         UnknownToolCalls.ToolView? view = null;
-        var recorder = new UnknownToolCalls.Recorder(inner, () => view?.Host);
+        var recorder = new UnknownToolCalls.Recorder(new RepeatedCallReasoning(inner, pipeline.Options), () => view?.Host);
         var client = new PipelineFunctionInvokingChatClient(recorder, pipeline, services.GetService<ILoggerFactory>(), services)
         {
             // The library's tools report failure by throwing; without the message the model reads only "Function failed"

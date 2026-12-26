@@ -121,7 +121,7 @@ public class ToolTargetArgumentsTests
     // The repeated-result guard shares the same notion of "the same call": on separate visits, the same target that
     // returns the same result counts, whatever the other arguments were.
     [Fact]
-    public async Task Separate_visits_to_one_target_that_return_the_same_result_end_the_request()
+    public async Task Separate_visits_to_one_target_that_return_the_same_result_are_refused_and_then_end_the_request()
     {
         var describer = new Describer();
         var describe = AIFunctionFactory.Create(describer.Constant, "describe_image").WithTargetArguments(["path"]);
@@ -129,7 +129,8 @@ public class ToolTargetArgumentsTests
         [
             ("describe_image", Bare), ("note", """{"text":"x"}"""),
             ("describe_image", Asked), ("note", """{"text":"y"}"""),
-            ("describe_image", """{"path":"photos/a.jpg","question":"Who is in it?"}"""),
+            ("describe_image", """{"path":"photos/a.jpg","question":"Who is in it?"}"""), ("note", """{"text":"z"}"""), // refused
+            ("describe_image", """{"path":"photos/a.jpg","question":"Where is it?"}"""),
         ]);
 
         var response = await loop.RunAsync("write the record for this photo", Ct);
@@ -137,6 +138,24 @@ public class ToolTargetArgumentsTests
         response.StopReason.Should().Be(TurnStopReason.ToolTerminated);
         loop.History.SelectMany(m => m.Contents.OfType<FunctionResultContent>()).Last().Result
             .Should().BeOfType<ToolCallRefusal>().Which.Kind.Should().Be(ToolCallRefusalKind.RepeatedResult);
+    }
+
+    // Each question has its own steady answer: the other question's answer in between is not a change of the target.
+    [Fact]
+    public async Task Alternating_two_questions_about_one_unchanged_target_is_refused_and_then_ends_the_request()
+    {
+        var describer = new Describer();
+        var describe = AIFunctionFactory.Create(
+            (string path, string? question = null) => question is null ? "a beach at sunset" : "a company outing", "describe_image")
+            .WithTargetArguments(["path"]);
+        var (loop, _) = Build(describe, describer,
+            Enumerable.Range(0, 12).Select(i => i % 2 == 0
+                ? ("describe_image", i % 4 == 0 ? Bare : Asked)
+                : ("note", $$"""{"text":"{{i}}"}""")));
+
+        var response = await loop.RunAsync("write the record for this photo", Ct);
+
+        response.StopReason.Should().Be(TurnStopReason.ToolTerminated);
     }
 
     [Fact]

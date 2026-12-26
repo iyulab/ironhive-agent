@@ -30,8 +30,8 @@ public enum ToolCallRefusalKind
     RepeatedError,
 
     /// <summary>
-    /// The call returned a result the model had already received on several separate visits, and the request was ended —
-    /// typically a working set larger than the context budget, re-read in rotation as masking pushes it out.
+    /// The call returned a result the model had already received on several separate visits, so the model was told to move
+    /// on; the next refusal of the same call ends the request — typically a working set larger than the context budget, re-read in rotation as masking pushes it out.
     /// </summary>
     RepeatedResult,
 

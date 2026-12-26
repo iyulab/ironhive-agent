@@ -19,9 +19,10 @@ namespace IronHive.Agent.Tests.Invocation;
 ///   <item><term>Same target, alternating an optional argument</term><description>stopped (repeated call) · consumer: an image-description tool called on one photo 8× in a row</description></item>
 ///   <item><term>Identical call, identical result, past the refusals</term><description>request ends · consumer agent loops</description></item>
 ///   <item><term>Same failure thrown again and again</term><description>request ends (repeated error) · consumer: a failing tool called until the step budget</description></item>
-///   <item><term>Read-only re-reads in rotation, same content</term><description>request ends (repeated result) · in-turn masking thrash</description></item>
+///   <item><term>Read-only re-reads in rotation, same content</term><description>refused once, then the request ends (repeated result) · in-turn masking thrash</description></item>
 ///   <item><term>Same write, same content, back to back</term><description>stopped (repeated call) · benchmark overfull-hbox</description></item>
 ///   <item><term>Edit, re-run a failing check, edit, re-run…</term><description>runs · benchmark prove-plus-comm (fixed in 0.47.0)</description></item>
+///   <item><term>Edits that flip a file between two contents, re-read after each</term><description>runs · benchmark prove-plus-comm (each re-read follows a change)</description></item>
 ///   <item><term>Identical status call whose answer moves</term><description>runs · polling a job/boot that advances</description></item>
 ///   <item><term>Identical status call, same answer every time</term><description>stopped (repeated call) · the model is told to use the result</description></item>
 ///   <item><term>A tool whose answer differs every call</term><description>runs until the step budget · accepted cost of the line above</description></item>
@@ -92,6 +93,53 @@ public class LoopGuardEnvelopeTests
             Runs++;
             throw new InvalidOperationException("backend unavailable");
         }
+    }
+
+    /// <summary>A file whose every edit flips it between two contents.</summary>
+    private sealed class FlippingFile
+    {
+        private bool _second;
+        public int Reads;
+
+        public string Read(string path)
+        {
+            Reads++;
+            return _second ? "proof with simpl" : "proof with reflexivity";
+        }
+
+        public string Edit(string path)
+        {
+            _second = !_second;
+            return "edited";
+        }
+    }
+
+    [Fact]
+    public async Task Re_reading_a_file_after_edits_that_flip_it_between_two_contents_runs()
+    {
+        var file = new FlippingFile();
+        var mock = new MockChatClient();
+        for (var i = 0; i < 6; i++)
+        {
+            mock.EnqueueToolCallResponse("read", """{"path":"a.v"}""").EnqueueToolCallResponse("edit", """{"path":"a.v"}""");
+        }
+
+        mock.EnqueueResponse("done");
+        var client = mock.AsBuilder().UseToolInvocationPipeline(ToolInvocationPipeline.CreateDefault(new ToolInvocationOptions())).Build();
+        var loop = new AgentLoop(client, new AgentOptions
+        {
+            Tools =
+            [
+                AIFunctionFactory.Create(file.Read, "read").WithReadOnly(true),
+                AIFunctionFactory.Create(file.Edit, "edit").WithReadOnly(false),
+            ],
+        });
+
+        var response = await loop.RunAsync("prove it", Ct);
+
+        file.Reads.Should().Be(6); // the first content was read three times, never twice without a change between
+        response.StopReason.Should().Be(TurnStopReason.Completed);
+        Refusals(loop).Should().BeEmpty();
     }
 
     private static (AgentLoop Loop, MockChatClient Mock) Build(World world, Action<MockChatClient> script)
@@ -182,7 +230,8 @@ public class LoopGuardEnvelopeTests
         var world = new World();
         var (loop, _) = Build(world, m => Calls(m,
             ("read_part", """{"part":"1"}"""), ("read_part", """{"part":"2"}"""), ("read_part", """{"part":"1"}"""),
-            ("read_part", """{"part":"2"}"""), ("read_part", """{"part":"1"}""")).EnqueueResponse("never requested"));
+            ("read_part", """{"part":"2"}"""), ("read_part", """{"part":"1"}"""), ("read_part", """{"part":"2"}"""),
+            ("read_part", """{"part":"1"}""")).EnqueueResponse("never requested"));
 
         var response = await loop.RunAsync("read every part", Ct);
 

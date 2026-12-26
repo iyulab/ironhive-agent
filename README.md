@@ -465,7 +465,7 @@ Default loop guards (`AddIronHiveAgent(o => o.ToolInvocation = new ToolInvocatio
 |---|---|---|
 | `InvalidArgumentsMiddleware` | a call whose arguments could not be parsed, that leaves out a required parameter, or whose value does not convert to its parameter's type (the tool's own conversion; `ToolArgumentConversion.FindUnconvertible(tool, arguments)` returns the `ToolArgumentMismatch` list without running the tool) is not run — ahead of the permission gate; the model reads what is wrong, and the same refusal three times in a row ends the request (`RepeatedErrorGuardMiddleware`) | `RefuseInvalidArguments` (true) |
 | `RepeatedCallGuardMiddleware` | the same tool with identical arguments (or on the same target, for a tool that declares [target arguments](#target-arguments)), after that many successful runs in a row **that returned the same answer** (for a tool without target arguments — an identical status call whose answer moves is progress, not repetition), is not run again; the `MaxRefusedRepeats`-th refusal in a row of that call ends the request (`TurnStopReason.ToolTerminated` on a `RepeatedCall` refusal), so a stuck model does not spend the step budget | `MaxRepeatedCalls` (3; 0 = off) · `MaxRefusedRepeats` (2; 0 = keep refusing) |
-| `RepeatedResultGuardMiddleware` | the same tool returning the same result to identical arguments (or the same target) on that many separate visits — read-only and undeclared tools only (see [Read-only tools](#read-only-tools)) (other calls in between) ends the request (`TurnStopReason.ToolTerminated` on a `RepeatedResult` refusal that names the cause) — the shape of a working set larger than the masking budget (`ObservationMaskingProtectedTokens`), re-read in rotation until the step limit or written from memory; consecutive repeats are the call guard's, a changed result does not count | `MaxRepeatedResults` (3; 0 = off) |
+| `RepeatedResultGuardMiddleware` | the same tool returning the same result to identical arguments (or the same target) on that many separate visits, with other calls in between and the content unchanged since — read-only and undeclared tools only (see [Read-only tools](#read-only-tools)) — is refused, so the model can move on; the `MaxRefusedRepeats`-th refusal ends the request (`TurnStopReason.ToolTerminated` on a `RepeatedResult` refusal that names the cause) — the shape of a working set larger than the masking budget (`ObservationMaskingProtectedTokens`), re-read in rotation until the step limit or written from memory; consecutive repeats are the call guard's, a changed result starts the count again | `MaxRepeatedResults` (3; 0 = off) · `MaxRefusedRepeats` |
 | `RepeatedErrorGuardMiddleware` | the same tool failing with the same error that many times in a row ends the request (`Terminate`) with a result, not an exception | `MaxRepeatedErrors` (3; 0 = off) |
 
 The error guard is the outermost of them: it counts what the others return. A failure is a call that throws, one stopped at its
@@ -473,6 +473,11 @@ time limit, one to a tool that was not offered, one refused for its arguments, *
 the box (keyed by its first text content), and `ToolInvocationOptions.FailureOf` (`Func<object?, string?>`, error text or
 null) adds your own tools' convention — e.g. `FailureOf = r => r is string s && s.StartsWith("Error") ? s : null`. Both
 guards use it: such a result counts toward `MaxRepeatedErrors` and never as a successful run for `MaxRepeatedCalls`.
+
+A refusal alone often does not free a model that runs with reasoning off: it makes the same call again. `ReasoningWhenRepeating = ReasoningEffort.Medium`
+raises the level of the one request after a repetition refusal, when the request sets a lower one (`AgentOptions.Reasoning`), and the next request goes back.
+Off by default: the provider has to accept a changed level within a tool loop. It works under `UseToolInvocationPipeline`; `ChatClientFrameworkAdapter`,
+which runs its own loop, does not apply it.
 
 ### Calls to a tool the request did not offer
 
