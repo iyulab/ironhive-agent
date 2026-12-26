@@ -1009,8 +1009,8 @@ An `Ask` verdict with **no approval service registered is refused**, not passed 
 lets "ask" through when nobody can be asked is a silent no-op. Either register an
 `IHumanApprovalService`, set the rule (or `DefaultAction`) to `Allow`, or leave the gate out. A service that finds nobody to
 ask (no terminal, no connected client) returns `ApprovalResult.NobodyToAsk(reason)`: the call is refused as
-`ApprovalUnavailable`, which a reader can tell from a person's «no» (`Rejected`). Remembering an
-`ApprovalResult.AlwaysApprove` answer is the service's job; the gate asks every time. An approver that judges one act at a time (a classifier or judge model answering for a person) returns `ApprovalResult.ApproveThisCallOnly()` (`ApprovalResult.ThisCallOnly`): its yes covers that call only, and a policy wrapped around the service must not widen it to the calls that follow. `ApprovalRequest.CallId` carries the
+`ApprovalUnavailable`, which a reader can tell from a person's «no» (`Rejected`). The gate asks every time and
+remembers nothing; see [Remembering «always approve»](#remembering-always-approve). An approver that judges one act at a time (a classifier or judge model answering for a person) returns `ApprovalResult.ApproveThisCallOnly()` (`ApprovalResult.ThisCallOnly`): its yes covers that call only, and a policy wrapped around the service must not widen it to the calls that follow. `ApprovalRequest.CallId` carries the
 call's id, so an approver on a wire can pair its request with the call's start and end events. `ApprovalRequest.DelegatedBy`
 names the delegate that asked when the call comes from a delegated run (`DelegationTools` enters
 `DelegationScope.Enter(name)` around the run; nested delegation reports the innermost agent), and is null for the
@@ -1024,6 +1024,44 @@ your own policy.
 Steps registered after the gate run only for calls it let through. The Ironbees adapter (`ChatClientFrameworkAdapter`,
 `IronHive.Agent.Ironbees`) runs its own tool loop through the same pipeline, so a verdict means the same thing on both
 paths; `AddIronbees` turns the gate on for the container's pipeline.
+
+### Remembering «always approve»
+
+Wrap your approver in `RememberingApprovalService` and an `ApprovalResult.AlwaysApprove` answer lasts for the calls to come:
+
+```csharp
+var memory = new ApprovalMemory();           // how long an «always» lasts: keep one per request, conversation or process
+var approver = new RememberingApprovalService(
+    approvalService,                         // asks the person
+    memory,
+    request => BuiltInApprovalScopes.For(request, workingDirectory));
+
+foreach (var allowed in memory.List())       // what is allowed now
+{
+    Console.WriteLine($"{allowed.At:t} {allowed.Label}");
+}
+
+memory.Forget(memory.List()[0].Key);         // take one back; Clear() takes all back
+```
+
+Register `approver` as the container's `IHumanApprovalService`, or hand it to `ApprovalGateMiddleware`. The rules are read first: a
+call they deny is refused whatever was allowed.
+
+The function says what «always» covers for a call. `null` means the call is asked about every time. Your approver receives the
+answer as `ApprovalRequest.AlwaysCovers`, so it can show the person `Description` before they choose, and leave the choice out
+when it is `null`. `BuiltInApprovalScopes.For` covers one folder for the file and directory tools, one exact command for the
+shell, and the whole tool for anything else. Write your own for another unit:
+
+```csharp
+// One yes for every tool of an MCP server, and nothing else.
+ApprovalScope? ByServer(ApprovalRequest request) =>
+    request.ToolName.Split("__") is ["mcp", var server, _]
+        ? ApprovalScope.Of($"server:{server}", $"the server {server}", $"every tool of {server}")
+        : null;
+```
+
+A scope can need several things at once: a command line with one item per command is covered only when each of them is allowed.
+A yes with `ThisCallOnly` or with edited arguments is never remembered.
 
 ### Showing the approver what the model weighed (opt-in)
 

@@ -10,10 +10,9 @@ namespace IronHive.Agent.Mode;
 /// function-invoking client (<c>UseToolInvocationPipeline()</c>) and the Ironbees adapter run every call through —
 /// whenever the <see cref="IToolCallPolicy"/> returns an <c>Ask</c> verdict for a call. An
 /// <c>IAgentLoop</c> itself never invokes tools, so registering an implementation is not enough on its
-/// own: the pipeline must carry the gate (<c>services.AddIronHiveAgentApprovalGate()</c>). Remembering an
-/// <see cref="ApprovalResult.AlwaysApprove"/> answer is the implementation's job — the gate asks every
-/// time and does not keep its own list, since only the service knows what "this type of operation"
-/// means for its users.
+/// own: the pipeline must carry the gate (<c>services.AddIronHiveAgentApprovalGate()</c>). The gate asks every
+/// time and keeps no list of its own; wrap the implementation in <see cref="RememberingApprovalService"/> to have an
+/// <see cref="ApprovalResult.AlwaysApprove"/> answer remembered.
 /// </remarks>
 public interface IHumanApprovalService
 {
@@ -79,6 +78,13 @@ public record ApprovalRequest
     /// verified it.
     /// </summary>
     public DeclaredToolHints? DeclaredHints { get; init; }
+
+    /// <summary>
+    /// What an <see cref="ApprovalResult.AlwaysApprove"/> answer to this request would cover, for the person to read. Set by
+    /// <see cref="RememberingApprovalService"/>; null when nothing remembers such an answer or this call has to be asked
+    /// about every time, and then "always" should not be offered.
+    /// </summary>
+    public ApprovalScope? AlwaysCovers { get; init; }
 }
 
 /// <summary>
@@ -92,7 +98,8 @@ public record ApprovalResult
     public bool Approved { get; init; }
 
     /// <summary>
-    /// Whether the user wants to always approve this type of operation.
+    /// Whether the user wants to always approve this type of operation: what <see cref="ApprovalRequest.AlwaysCovers"/> named.
+    /// Something has to remember it (<see cref="RememberingApprovalService"/>); the gate does not.
     /// </summary>
     public bool AlwaysApprove { get; init; }
 

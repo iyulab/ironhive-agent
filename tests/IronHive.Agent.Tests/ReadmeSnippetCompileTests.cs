@@ -64,6 +64,7 @@ public class ReadmeSnippetCompileTests
         ["policy"] = "IToolCallPolicy policy = null!;",
         ["modeManager"] = "IModeManager modeManager = null!;",
         ["approvalService"] = "IHumanApprovalService approvalService = null!;",
+        ["workingDirectory"] = "string workingDirectory = \"\";",
         ["guard"] = "IToolResultGuard guard = null!;",
         ["availableToolsContext"] = "IAvailableToolsContext availableToolsContext = null!;",
         ["mySandboxRunner"] = "ISandboxRunner mySandboxRunner = null!;",

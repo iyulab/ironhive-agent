@@ -7,6 +7,10 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 ## [Unreleased]
 
 ### Added
+- **«Always approve» can be remembered for you: `RememberingApprovalService`.** Wrap any `IHumanApprovalService` in it with an `ApprovalMemory`
+  (list what is allowed, take one back, clear; it lasts as long as you keep it) and a function that says what «always» covers for a call.
+  `BuiltInApprovalScopes.For` is one for the built-in tools: a folder, an exact command, or a whole tool. `ApprovalRequest.AlwaysCovers` tells the approver
+  what to show the person. Off until you wrap your approver.
 - **An approval request says what the tool's MCP server declares about it: `ApprovalRequest.DeclaredHints`** (read-only, destructive, idempotent, reaches
   outside; `null` where the server says nothing). `ToolInvocationHints.GetDeclaredHints(tool)` reads the same for any tool. It informs the person and changes
   no verdict.
