@@ -31,6 +31,8 @@ breaking changes, and each one is marked **Breaking** with a migration note.
   the reads since the content last changed.
 - **A model stuck on a refused call in an Ironbees agent is stopped.** `ChatClientFrameworkAdapter` recorded a refusal as plain text, so
   `MaxRefusedRepeats` never counted one and the agent repeated the call to its turn limit.
+- **The README's tool examples use `UseToolInvocationPipeline`.** They showed a plain `UseFunctionInvocation()`, which runs the tools without the loop
+  guards, the argument check, the approval gate and the retry of a request that offers tools. If your pipeline was copied from them, change that line.
 - **A temporary file with a sign-in's tokens does not stay behind** when the process ended while it was writing them: the next write of that sign-in removes it.
 
 ## [0.103.0] - 2026-12-24

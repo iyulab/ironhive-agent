@@ -179,12 +179,17 @@ MCP-discovered tools since both are just `AITool` instances. This is exactly how
 
 **Registering a tool here is not enough to make it run.** The agent loop only extracts
 `FunctionCallContent` from the model's response — it does not itself invoke a matching tool. The
-`IChatClient` you pass to the agent loop's constructor must be wrapped with
-`Microsoft.Extensions.AI`'s function-invocation middleware for a registered tool to ever actually
-execute:
+`IChatClient` you pass to the agent loop's constructor must be wrapped with function invocation for a
+registered tool to ever actually execute. Use `UseToolInvocationPipeline`: it is `Microsoft.Extensions.AI`'s
+function invocation with this library's guards on every call.
 
 ```csharp
-var chatClient = baseChatClient.AsBuilder().UseFunctionInvocation().Build();
+using IronHive.Agent.Invocation;
+
+var chatClient = baseChatClient.AsBuilder()
+    .UseToolInvocationPipeline(ToolInvocationPipeline.CreateDefault())   // runs the tools, with the loop guards
+    .UseTransientRetry()                                                 // each model request of a turn is retried on its own
+    .Build();
 
 public class SandboxTools(ISandboxRunner sandbox)
 {
@@ -199,7 +204,14 @@ var agentLoop = new AgentLoop(chatClient, new AgentOptions
 });
 ```
 
-Without `UseFunctionInvocation()`, the tool's schema still reaches the model and the model can
+**A plain `UseFunctionInvocation()` runs the tools too, but without what the pipeline adds**: a model that repeats the
+same call, the same error or the same result is not stopped before the iteration cap; a call with missing or unusable
+arguments is not refused with a message the model can act on; there is no approval gate, no refusal kind on
+`ToolCallResult`, and the loop's `IErrorRecoveryService` never sends a request that offers tools again. Moving over is
+that one line; a limit you set in `UseFunctionInvocation(configure: …)` goes into the `configure` of
+`UseToolInvocationPipeline`.
+
+Without function invocation, the tool's schema still reaches the model and the model can
 still request a call — but nothing executes it, and `ToolCallResult.Success` on the returned call is
 `null` (unknown), not `true`. `AgentLoop`/`ThinkingAgentLoop` only know the real outcome when the
 `IChatClient`'s function-invocation middleware appended a matching result to the same response: in
@@ -1105,14 +1117,14 @@ var contextManager = ContextManager.ForModel("gpt-4o", new CompactionConfig
     ObservationMaskingProtectedTokens = 8_000,   // results past the newest 8k tokens become "[Masked: read_section {…} result, …]"
 });
 var client = chatClient.AsBuilder()
-    .UseFunctionInvocation()
+    .UseToolInvocationPipeline(ToolInvocationPipeline.CreateDefault())
     .UseToolRoundContext(contextManager)      // inside function invocation: sees each round
     .Build();
 var loop = new AgentLoop(client, options, contextManager: contextManager);
 ```
 
 Building the pipeline before the manager exists (a `ChatClientFactory` decorator shared by every client it creates)?
-Add `.UseToolRoundContext()` with no argument after `UseFunctionInvocation()`; the loop binds its own `ContextManager`
+Add `.UseToolRoundContext()` with no argument after `UseToolInvocationPipeline()`; the loop binds its own `ContextManager`
 when it is constructed over that client.
 
 The budget is size, not rounds: a round of short results (a write answering "ok") costs little and does not push out the
@@ -1140,7 +1152,7 @@ invocation and give that turn's options a cap:
 
 ```csharp
 var client = chatClient.AsBuilder()
-    .UseFunctionInvocation(configure: c => c.MaximumIterationsPerRequest = 25)   // the ceiling for every turn
+    .UseToolInvocationPipeline(ToolInvocationPipeline.CreateDefault(), c => c.MaximumIterationsPerRequest = 25)   // the ceiling for every turn
     .UseTurnLimits()                                                             // inside function invocation, above UseToolRoundContext
     .Build();
 var loop = new AgentLoop(client, options);
@@ -1183,13 +1195,13 @@ caught the same way.
 ### Tools the host runs
 
 Some tools can only run on the host — reading a browser tab, applying an edit in an IDE, asking the user to confirm.
-Declare them without an implementation (`AIFunctionFactory.CreateDeclaration`). With `UseFunctionInvocation()` on the
+Declare them without an implementation (`AIFunctionFactory.CreateDeclaration`). With function invocation on the
 chat client, the loop stops at such a call: `AgentResponse.ToolCalls` names it and `History` ends with the pending
 call. Run it, append the result, and continue:
 
 ```csharp
 var options = new AgentOptions { Tools = [AIFunctionFactory.CreateDeclaration("read_page", "Reads one open tab's text.", schema)] };
-var loop = new AgentLoop(chatClient.AsBuilder().UseFunctionInvocation().Build(), options);
+var loop = new AgentLoop(chatClient.AsBuilder().UseToolInvocationPipeline(ToolInvocationPipeline.CreateDefault()).Build(), options);
 
 var response = await loop.RunAsync("What is on tab web-1?", ct);
 foreach (var call in response.ToolCalls)          // pending host tools
@@ -1203,8 +1215,8 @@ response = await loop.ContinueAsync(ct);         // no invented user message
 ```
 
 `ContinueAsync` refuses a history that does not end with a result for every call of the last assistant message (or
-with a user message, for a restored conversation) before calling the model. With `UseToolInvocationPipeline()` in
-place of `UseFunctionInvocation()`, the results you appended then go through the pipeline's result stage (a registered
+with a user message, for a restored conversation) before calling the model. With `UseToolInvocationPipeline()` (not a
+plain `UseFunctionInvocation()`), the results you appended then go through the pipeline's result stage (a registered
 `IToolResultGuard` included) before the model reads them. Each is processed once: only the trailing tool messages are
 read, and results the loop's own turns produced are skipped. Declarations keep their own name and
 description everywhere the loop reads tools — Planning mode's `ReadOnlyTools`, tool retrieval, schema compression.
