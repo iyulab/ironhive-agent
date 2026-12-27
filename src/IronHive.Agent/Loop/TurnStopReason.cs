@@ -11,7 +11,10 @@ public enum TurnStopReason
     /// <summary>The model finished its answer.</summary>
     Completed = 0,
 
-    /// <summary>The model stopped at its output-token limit; the answer is cut off.</summary>
+    /// <summary>
+    /// The model stopped at its output-token limit; the answer is cut off, or the tool call it was writing is — a model that
+    /// keeps running into the limit inside a call is ended by the repeated-error guard with this reason.
+    /// </summary>
     OutputLimit = 1,
 
     /// <summary>The provider's content filter stopped the answer.</summary>
@@ -98,7 +101,9 @@ internal static class TurnStopReasons
         var last = turnMessages.Count > 0 ? turnMessages[^1] : null;
         if (last is not null && last.Role == ChatRole.Tool)
         {
-            return TurnStopReason.ToolTerminated;
+            // The response that made the round's calls stopped at the output limit: the calls failed because the last one was
+            // cut off, and a larger limit is what helps.
+            return finishReason == ChatFinishReason.Length ? TurnStopReason.OutputLimit : TurnStopReason.ToolTerminated;
         }
 
         var answered = turnMessages.SelectMany(m => m.Contents.OfType<FunctionResultContent>()).Select(r => r.CallId).ToHashSet(StringComparer.Ordinal);

@@ -26,6 +26,8 @@ breaking changes, and each one is marked **Breaking** with a migration note.
   changes nothing. It applies to requests that set a level.
 
 ### Changed
+- **Breaking (observed): a turn ended because its tool calls were cut off at the output limit says `OutputLimit`.** It said `ToolTerminated`, as for a model that
+  repeats a mistake, so a caller could not tell that the limit was too low. Migration: handle `TurnStopReason.OutputLimit` there; raise `MaxOutputTokens`.
 - **Breaking (observed): coming back for the same result a third time is refused once before it ends the request.** The model reads that it already has the
   result and can go on; the second refusal (`MaxRefusedRepeats`), of that call or right after it of another one, ends the request as before. Migration: `MaxRefusedRepeats = 1` ends it at once, for the
   repeated-call guard too.

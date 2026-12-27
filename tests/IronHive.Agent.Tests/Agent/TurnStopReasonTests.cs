@@ -62,6 +62,25 @@ public class TurnStopReasonTests
     }
 
     [Fact]
+    public async Task A_turn_ended_on_calls_cut_at_the_output_limit_names_the_limit_streamed_or_not()
+    {
+        IChatClient Model() => new FixedResponseClient(new ChatResponse(new ChatMessage(ChatRole.Assistant,
+            [new FunctionCallContent("c1", "Lookup") { Exception = new System.Text.Json.JsonException("cut off") }]))
+        { FinishReason = ChatFinishReason.Length });
+
+        var response = await Loop(Model(), [Lookup()]).RunAsync("go", Ct);
+        AgentResponseChunk? last = null;
+        await foreach (var chunk in Loop(Model(), [Lookup()]).RunStreamingAsync("go", Ct))
+        {
+            last = chunk;
+        }
+
+        response.StopReason.Should().Be(TurnStopReason.OutputLimit);
+        response.ToolCalls.Should().HaveCount(2).And.OnlyContain(c => c.Success == false);
+        last!.Turn!.StopReason.Should().Be(TurnStopReason.OutputLimit);
+    }
+
+    [Fact]
     public async Task Calls_to_tools_the_host_runs_are_awaiting_host_tools()
     {
         var declaration = AIFunctionFactory.CreateDeclaration("approve_payment", "Asks a human", AIJsonUtilities.CreateJsonSchema(typeof(string)));
