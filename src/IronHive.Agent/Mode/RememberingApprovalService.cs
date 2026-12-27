@@ -9,7 +9,8 @@ namespace IronHive.Agent.Mode;
 /// The wrapped approver finds in <see cref="ApprovalRequest.AlwaysCovers"/> what "always" would cover, or null when the call
 /// cannot be remembered and "always" should not be offered. A yes is remembered when it is
 /// <see cref="ApprovalResult.AlwaysApprove"/>, not <see cref="ApprovalResult.ThisCallOnly"/>, and leaves the arguments as they
-/// were: a person who edited them did not approve the call that was asked about. An answer that arrives after a deferral
+/// were: a person who edited them did not approve the call that was asked about. The yes given from memory is for that call
+/// only (<see cref="ApprovalResult.ThisCallOnly"/>). An answer that arrives after a deferral
 /// (<see cref="ApprovalResult.Deferred"/>) does not pass here; the approver that receives it can call
 /// <see cref="ApprovalMemory.Remember"/>.
 /// </remarks>
@@ -43,7 +44,8 @@ public sealed class RememberingApprovalService : IHumanApprovalService
         var scope = _scopeOf(request) is { Items.Count: > 0 } found ? found : null;
         if (scope is not null && _memory.Covers(scope))
         {
-            return ApprovalResult.Approve();
+            // What is remembered is held against each call anew: a policy around this one must not carry the yes further.
+            return ApprovalResult.ApproveThisCallOnly();
         }
 
         var result = await _inner.RequestApprovalAsync(request with { AlwaysCovers = scope }, cancellationToken);

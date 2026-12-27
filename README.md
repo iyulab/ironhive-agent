@@ -1050,7 +1050,8 @@ call they deny is refused whatever was allowed.
 The function says what «always» covers for a call. `null` means the call is asked about every time. Your approver receives the
 answer as `ApprovalRequest.AlwaysCovers`, so it can show the person `Description` before they choose, and leave the choice out
 when it is `null`. `BuiltInApprovalScopes.For` covers one folder for the file and directory tools, one exact command for the
-shell, and the whole tool for anything else. Write your own for another unit:
+shell, and the whole tool for anything else. A link is followed: a file that really lies elsewhere is not covered by the folder it
+is named in, and the person reads where it leads. Write your own for another unit:
 
 ```csharp
 // One yes for every tool of an MCP server, and nothing else.

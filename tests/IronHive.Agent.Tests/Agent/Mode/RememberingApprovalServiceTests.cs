@@ -302,6 +302,141 @@ public class RememberingApprovalServiceTests
         Assert.Equal(ToolCallRefusalKind.Denied, (await Gate(closed).DecideAsync("WriteFile", write, Ct)).Refusal!.Kind);
     }
 
+    [Fact]
+    public async Task ARememberedYes_CoversTheCallItAnswers_SoAPolicyAroundItCannotWidenIt()
+    {
+        var person = new Person();
+        var service = new RememberingApprovalService(person, person.Memory, r => BuiltInApprovalScopes.For(r, Root));
+        await service.RequestApprovalAsync(Call("WriteFile", ("path", "a/one")), Ct);
+
+        var remembered = await service.RequestApprovalAsync(Call("WriteFile", ("path", "a/two")), Ct);
+
+        Assert.Single(person.Offered);
+        Assert.True(remembered.Approved);
+        Assert.True(remembered.ThisCallOnly);
+    }
+
+    [Theory]
+    [InlineData("WriteFile")]
+    [InlineData("GrepFiles")]
+    public async Task AFolderBehindALink_SaysWhereItLeads_AndIsAskedAgainWhenTheLinkIsMoved(string tool)
+    {
+        using var tree = new Tree();
+        var path = tool == "WriteFile" ? "link/x.txt" : "link";
+        LinkFolder(Path.Combine(tree.Work, "link"), tree.Outside);
+        var person = new Person();
+        ApprovalScope? ScopeOf(ApprovalRequest request) => BuiltInApprovalScopes.For(request, tree.Work);
+
+        await person.IsAskedAsync(Call(tool, ("path", path)), ScopeOf);
+        Assert.Contains(tree.Outside, person.Offered[0]!.Description, StringComparison.Ordinal);
+        Assert.False(await person.IsAskedAsync(Call(tool, ("path", path)), ScopeOf));
+
+        Directory.Delete(Path.Combine(tree.Work, "link"));
+        LinkFolder(Path.Combine(tree.Work, "link"), Path.Combine(tree.Work, "sub"));
+        Assert.True(await person.IsAskedAsync(Call(tool, ("path", path)), ScopeOf));
+    }
+
+    [Fact]
+    public async Task AFileThatIsALinkOutOfTheFolder_IsNotCoveredByTheFolder()
+    {
+        using var tree = new Tree();
+        try
+        {
+            File.CreateSymbolicLink(Path.Combine(tree.Work, "notes.txt"), Path.Combine(tree.Outside, "secret.txt"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Assert.Skip("This account cannot create symbolic links to files.");
+        }
+
+        var person = new Person();
+        ApprovalScope? ScopeOf(ApprovalRequest request) => BuiltInApprovalScopes.For(request, tree.Work);
+        await person.IsAskedAsync(Call("WriteFile", ("path", "plain.txt")), ScopeOf);
+
+        Assert.False(await person.IsAskedAsync(Call("WriteFile", ("path", "other.txt")), ScopeOf));
+        Assert.True(await person.IsAskedAsync(Call("WriteFile", ("path", "notes.txt")), ScopeOf));
+        Assert.Contains(tree.Outside, person.Offered[^1]!.Description, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AMoveThroughALink_SaysWhereItLeads()
+    {
+        using var tree = new Tree();
+        LinkFolder(Path.Combine(tree.Work, "link"), tree.Outside);
+
+        var straight = BuiltInApprovalScopes.For(Call("MoveFile", ("source", "x"), ("destination", "sub/x")), tree.Work)!;
+        var led = BuiltInApprovalScopes.For(Call("MoveFile", ("source", "x"), ("destination", "link/x")), tree.Work)!;
+
+        Assert.DoesNotContain("through a link", straight.Description, StringComparison.Ordinal);
+        Assert.Contains(tree.Outside, led.Description, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWorkingDirectoryReachedThroughALink_IsStillItsOwnFolder()
+    {
+        using var tree = new Tree();
+        var work = Path.Combine(tree.Outside, "work");
+        LinkFolder(work, tree.Work);
+
+        foreach (var call in new[] { Call("WriteFile", ("path", "x")), Call("GrepFiles"), Call("ListDirectory", ("path", "sub/")) })
+        {
+            Assert.DoesNotContain(tree.Work, BuiltInApprovalScopes.For(call, work)!.Description, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void ALinkThatNeverEnds_IsAskedEveryTime()
+    {
+        using var tree = new Tree();
+        var (one, two) = (Path.Combine(tree.Work, "one"), Path.Combine(tree.Work, "two"));
+        LinkFolder(one, two);
+        LinkFolder(two, one);
+
+        Assert.Null(BuiltInApprovalScopes.For(Call("WriteFile", ("path", "one/x")), tree.Work));
+        Assert.Null(BuiltInApprovalScopes.For(Call("ListDirectory", ("path", "one")), tree.Work));
+    }
+
+    /// <summary>A working directory with a subfolder, and a folder outside it.</summary>
+    private sealed class Tree : IDisposable
+    {
+        // The temp directory itself may be reached through a link.
+        private readonly string _base = Path.Combine(
+            LinkedPath.Follow(Path.TrimEndingDirectorySeparator(Path.GetTempPath()))!, "always-link-" + Guid.NewGuid().ToString("N"));
+
+        public Tree()
+        {
+            Directory.CreateDirectory(Path.Combine(Work, "sub"));
+            Directory.CreateDirectory(Outside);
+        }
+
+        public string Work => Path.Combine(_base, "work");
+
+        public string Outside => Path.Combine(_base, "outside");
+
+        public void Dispose() => LinkedTree.Delete(_base);
+    }
+
+    // A symbolic link where the account may make one, otherwise (Windows) a junction.
+    private static void LinkFolder(string link, string target)
+    {
+        try
+        {
+            Directory.CreateSymbolicLink(link, target);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Assert.SkipUnless(OperatingSystem.IsWindows(), "This account cannot create symbolic links.");
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+                ArgumentList = { "/c", "mklink", "/J", link, target },
+                RedirectStandardOutput = true,
+            })!;
+            process.WaitForExit();
+            Assert.Equal(0, process.ExitCode);
+        }
+    }
+
     // The two units products built for themselves before this existed: a server, and the commands of a line.
 
     [Fact]

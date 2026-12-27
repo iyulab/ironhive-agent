@@ -1,3 +1,5 @@
+using IronHive.Agent.Permissions;
+
 namespace IronHive.Agent.Mode;
 
 /// <summary>What "always approve" covers for the built-in tools (<see cref="RememberingApprovalService"/>).</summary>
@@ -43,6 +45,11 @@ public static class BuiltInApprovalScopes
     /// containing folder on purpose, so it covers every file in it, whichever rule asks about that file. The key holds the
     /// folder itself, never "everything under it": a subfolder can be asked about by a rule of its own.
     /// </para>
+    /// <para>
+    /// A link on the way (a file that is one, or a folder) is followed, and the place it leads to is part of what is covered
+    /// and of what the person reads: "the files of this folder" does not cover a file in it that is really somewhere else, and
+    /// a link that is pointed elsewhere later is asked about again. A link that cannot be followed is asked about every time.
+    /// </para>
     /// </remarks>
     public static ApprovalScope? For(ApprovalRequest request, string workingDirectory)
     {
@@ -55,13 +62,13 @@ public static class BuiltInApprovalScopes
             // The rules read no path as the working directory.
             var argument = Argument(arguments, "path");
             if (ClimbsOut(tool, arguments)
-                || Resolve(string.IsNullOrEmpty(argument) ? "." : argument, workingDirectory) is not { } full)
+                || PlaceOf(string.IsNullOrEmpty(argument) ? "." : argument, workingDirectory, static path => path) is not { } place)
             {
                 return null;
             }
 
             // The key keeps a trailing separator, because the rules do; only the words drop it.
-            return OnPath(tool, $"on the folder {Path.TrimEndingDirectorySeparator(full)}, including what a call reaches below it", full);
+            return OnPath(tool, $"on the folder {place}, including what a call reaches below it", place);
         }
 
         if (FileTools.Contains(tool))
@@ -100,8 +107,18 @@ public static class BuiltInApprovalScopes
     }
 
     // NUL is in no path, so the parts cannot run into each other.
-    private static ApprovalScope OnPath(string tool, string where, params string[] folders) =>
-        ApprovalScope.Of($"path:{tool}\0{string.Join('\0', folders)}", $"{tool} {where}", $"this tool {where}");
+    private static ApprovalScope OnPath(string tool, string where, params Place[] places) =>
+        ApprovalScope.Of($"path:{tool}\0{string.Join('\0', places.Select(p => p.Key))}", $"{tool} {where}", $"this tool {where}");
+
+    /// <summary>A folder as the call names it, and where a link takes the call instead (null when none does).</summary>
+    private readonly record struct Place(string Folder, string? LeadsTo)
+    {
+        public string Key => LeadsTo is null ? Folder : $"{Folder}\0\0{LeadsTo}";
+
+        public override string ToString() => LeadsTo is null
+            ? Path.TrimEndingDirectorySeparator(Folder)
+            : $"{Path.TrimEndingDirectorySeparator(Folder)} (through a link to {Path.TrimEndingDirectorySeparator(LeadsTo)})";
+    }
 
     private static bool IsTrue(IDictionary<string, object?> arguments, string name) =>
         arguments.TryGetValue(name, out var value) && value?.ToString() is { } text && !text.Equals("false", StringComparison.OrdinalIgnoreCase);
@@ -123,10 +140,33 @@ public static class BuiltInApprovalScopes
     private static string? Argument(IDictionary<string, object?>? arguments, string key) =>
         arguments is not null && arguments.TryGetValue(key, out var value) ? value?.ToString() : null;
 
-    private static string? FolderOf(string? path, string workingDirectory) =>
-        !string.IsNullOrEmpty(path) && Resolve(path, workingDirectory) is { } full
-            ? Path.GetDirectoryName(full) ?? full
-            : null;
+    private static Place? FolderOf(string? path, string workingDirectory) =>
+        string.IsNullOrEmpty(path) ? null : PlaceOf(path, workingDirectory, static full => Path.GetDirectoryName(full) ?? full);
+
+    // The folder of a path, as written and as the system opens it. Null when either cannot be told.
+    private static Place? PlaceOf(string path, string workingDirectory, Func<string, string> folderOf)
+    {
+        if (Resolve(path, workingDirectory) is not { } full)
+        {
+            return null;
+        }
+
+        // The working directory is followed the same way, as the rules do: one that is itself reached through a link still
+        // holds its own files, and is not named to the person for every one of them.
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workingDirectory));
+        if (LinkedPath.Follow(root, root) is not { } realRoot || LinkedPath.Follow(full, root) is not { } real)
+        {
+            return null;
+        }
+
+        var inside = full.StartsWith(Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+        var straight = inside || string.Equals(full, root, StringComparison.Ordinal)
+            ? Path.Combine(realRoot, full[root.Length..].TrimStart(Path.DirectorySeparatorChar))
+            : full;
+        var (led, expected) = (folderOf(real), folderOf(straight));
+        return new Place(folderOf(full), string.Equals(
+            Path.TrimEndingDirectorySeparator(led), Path.TrimEndingDirectorySeparator(expected), StringComparison.Ordinal) ? null : led);
+    }
 
     private static string? Resolve(string path, string workingDirectory)
     {
