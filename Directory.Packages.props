@@ -4,15 +4,15 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- IronHive (LLM abstraction) -->
-    <PackageVersion Include="IronHive.Abstractions" Version="0.89.0" />
-    <PackageVersion Include="IronHive.Extensions.AI" Version="0.89.0" />
+    <PackageVersion Include="IronHive.Abstractions" Version="0.90.0" />
+    <PackageVersion Include="IronHive.Extensions.AI" Version="0.90.0" />
     <!-- IronProw.Core (provider failure reading + transient-status boundary for ErrorRecoveryService) -->
-    <PackageVersion Include="IronProw.Core" Version="0.25.9" />
+    <PackageVersion Include="IronProw.Core" Version="0.25.11" />
     <!-- Ironbees (IronHive.Agent.Ironbees satellite; Ironbees.Autonomous for DeepResearch) -->
     <PackageVersion Include="Ironbees.Core" Version="0.34.0" />
     <PackageVersion Include="Ironbees.Autonomous" Version="0.34.0" />
     <!-- TokenMeter (token counting, multi-provider pricing) -->
-    <PackageVersion Include="TokenMeter" Version="0.21.0" />
+    <PackageVersion Include="TokenMeter" Version="0.23.0" />
     <!-- ToolCallParser (tool calls written as text by open models) -->
     <PackageVersion Include="ToolCallParser" Version="0.7.0" />
     <!-- Microsoft.Extensions.AI -->
@@ -31,7 +31,7 @@
     <PackageVersion Include="NetEscapades.Configuration.Yaml" Version="3.1.0" />
     <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <!-- IndexThinking (token management, reasoning extraction) -->
-    <PackageVersion Include="IndexThinking" Version="0.34.1" />
+    <PackageVersion Include="IndexThinking" Version="0.34.2" />
     <!-- Security pin: override transitive Microsoft.Bcl.Memory 9.0.4 (NU1903 / GHSA-73j8-2gch-69rq,
          CVE-2026-26127 Base64Url OOB-read DoS). Patched in 10.0.4+; pin 10.0.8 so consumers with
          TreatWarningsAsErrors do not inherit the advisory transitively. -->
@@ -39,8 +39,8 @@
     <!-- FluxGuard (IronHive.Agent.FluxGuard satellite: FluxGuard-backed IMcpToolCallGuard / IToolResultGuard) -->
     <PackageVersion Include="FluxGuard.Remote" Version="0.32.0" />
     <!-- DeepResearch dependencies -->
-    <PackageVersion Include="WebFlux" Version="0.32.1" />
-    <PackageVersion Include="FluxCurator.Core" Version="0.22.0" />
+    <PackageVersion Include="WebFlux" Version="0.33.0" />
+    <PackageVersion Include="FluxCurator.Core" Version="0.25.0" />
     <PackageVersion Include="Microsoft.Extensions.Http" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="11.1.0" />
     <PackageVersion Include="Polly" Version="8.9.1" />

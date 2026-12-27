@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
-## [Unreleased]
+## [0.104.0] - 2026-12-28
 
 ### Added
 - **«Always approve» can be remembered for you: `RememberingApprovalService`.** Wrap any `IHumanApprovalService` in it with an `ApprovalMemory`
@@ -45,6 +45,9 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 - **The README's tool examples use `UseToolInvocationPipeline`.** They showed a plain `UseFunctionInvocation()`, which runs the tools without the loop
   guards, the argument check, the approval gate and the retry of a request that offers tools. If your pipeline was copied from them, change that line.
 - **A temporary file with a sign-in's tokens does not stay behind** when the process ended while it was writing them: the next write of that sign-in removes it.
+
+### Dependencies
+- Re-pinned sibling package(s) `FluxCurator.Core` 0.22.0 -> 0.25.0, `IndexThinking` 0.34.1 -> 0.34.2, `IronHive.Abstractions` 0.89.0 -> 0.90.0, `IronHive.Extensions.AI` 0.89.0 -> 0.90.0, `IronProw.Core` 0.25.9 -> 0.25.11, `TokenMeter` 0.21.0 -> 0.23.0, `WebFlux` 0.32.1 -> 0.33.0.
 
 ## [0.103.0] - 2026-12-24
 
