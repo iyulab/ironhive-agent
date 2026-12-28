@@ -10,7 +10,8 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 - **Breaking (observed): deep research opens public internet addresses only: `DeepResearchOptions.PublicAddressesOnly`** (on by default). Search results decide
   which pages it reads, and a result could name, resolve to or redirect to a loopback, private or cloud-metadata address. Such a page is not requested; it is
   reported as not opened, with the reason. Migration: set it to `false` for an app that reaches the internet through a proxy (no proxy is used to read pages
-  while it is on) or that researches an intranet. With `UseWebFluxPackage`, `WebFluxConfiguration.Http.PublicAddressesOnly` decides instead.
+  while it is on) or that researches an intranet. With `UseWebFluxPackage` it turns on
+  `WebFluxConfiguration.Http.PublicAddressesOnly` for the whole app.
 
 ### Fixed
 - **Breaking (observed): `HttpTimeout` and `MaxRetries` of deep research reach the clients that send its requests.** Both were built with an unnamed

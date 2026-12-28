@@ -49,8 +49,7 @@ public static class ServiceCollectionExtensions
 
         if (options.UseWebFluxPackage)
         {
-            services.AddWebFlux();
-            services.AddSingleton<IContentExtractor, WebFluxIntegratedContentExtractor>();
+            AddWebFluxReader(services, options);
         }
         else
         {
@@ -140,6 +139,17 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
+    private static void AddWebFluxReader(IServiceCollection services, DeepResearchOptions options)
+    {
+        services.AddWebFlux();
+        if (options.PublicAddressesOnly)
+        {
+            services.PostConfigure<WebFlux.Core.Models.WebFluxConfiguration>(configuration => configuration.Http.PublicAddressesOnly = true);
+        }
+
+        services.AddSingleton<IContentExtractor, WebFluxIntegratedContentExtractor>();
+    }
+
     /// <summary>
     /// 콘텐츠 추출기만 등록 (단독 사용 시)
     /// </summary>
@@ -155,8 +165,7 @@ public static class ServiceCollectionExtensions
 
         if (options.UseWebFluxPackage)
         {
-            services.AddWebFlux();
-            services.AddSingleton<IContentExtractor, WebFluxIntegratedContentExtractor>();
+            AddWebFluxReader(services, options);
         }
         else
         {

@@ -30,6 +30,25 @@ public sealed class ResearchHttpClientTests
         site.Connections.Should().Be(0, "refusing after the connection would already have reached the service");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ThroughWebFlux_TheOptionDecidesToo(bool publicOnly)
+    {
+        await using var site = new LoopbackSite();
+        await using var provider = Build(o =>
+        {
+            o.UseWebFluxPackage = true;
+            o.PublicAddressesOnly = publicOnly;
+        });
+
+        var page = await provider.GetRequiredService<IContentExtractor>()
+            .ExtractAsync(site.Address, cancellationToken: TestContext.Current.CancellationToken);
+
+        page.Success.Should().Be(!publicOnly, page.ErrorMessage);
+        (site.Connections > 0).Should().Be(!publicOnly);
+    }
+
     [Fact]
     public async Task ARefusedAddress_IsNotTriedAgain()
     {

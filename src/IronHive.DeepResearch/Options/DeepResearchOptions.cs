@@ -46,8 +46,8 @@ public class DeepResearchOptions
     /// the research opens, so loopback, private and link-local (cloud metadata) addresses are refused, also when a name
     /// resolves to one or a page redirects to one. The check needs a direct connection: while it is on, no proxy is used to
     /// read pages, so an app that reaches the internet through a proxy sets this to <c>false</c>.
-    /// With <see cref="UseWebFluxPackage"/> this has no effect: WebFlux reads the pages, and its own
-    /// <c>WebFluxConfiguration.Http.PublicAddressesOnly</c> decides.
+    /// With <see cref="UseWebFluxPackage"/>, <c>true</c> turns on <c>WebFluxConfiguration.Http.PublicAddressesOnly</c>, which
+    /// holds for every use of WebFlux in the app; <c>false</c> leaves that setting as the app made it.
     /// </summary>
     public bool PublicAddressesOnly { get; set; } = true;
 
