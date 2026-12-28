@@ -91,21 +91,6 @@ public static class ToolCallResultFactory
                 ? JsonSerializer.Serialize(call.Arguments)
                 : "{}";
 
-            if (call.Exception is not null)
-            {
-                // The provider produced a call Microsoft.Extensions.AI could not parse
-                // (e.g. malformed arguments) -- it never reaches an invoker.
-                results.Add(new ToolCallResult
-                {
-                    CallId = call.CallId,
-                    ToolName = call.Name,
-                    Arguments = arguments,
-                    Result = call.Exception.Message,
-                    Success = false
-                });
-                continue;
-            }
-
             if (resultsByCallId.TryGetValue(call.CallId, out var functionResult))
             {
                 // A refusal from the permission gate is a result the model reads, not an outcome the
@@ -121,6 +106,21 @@ public static class ToolCallResultFactory
                         && IronHive.Agent.Invocation.ToolResultFailure.Of(functionResult.Result, options) is null,
                     RefusalKind = refusal?.Kind,
                     Stats = IronHive.Agent.Invocation.ToolCallStats.For(call)
+                });
+                continue;
+            }
+
+            if (call.Exception is not null)
+            {
+                // The arguments did not arrive whole and nothing answered the call. When the pipeline did answer it, that
+                // refusal is the outcome (above): it says why, and that the tool did not run.
+                results.Add(new ToolCallResult
+                {
+                    CallId = call.CallId,
+                    ToolName = call.Name,
+                    Arguments = arguments,
+                    Result = call.Exception.Message,
+                    Success = false
                 });
                 continue;
             }

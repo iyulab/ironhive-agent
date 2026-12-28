@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
+## [Unreleased]
+
+### Fixed
+- **Breaking (observed): a tool call cut off at the output limit is reported as refused, with `RefusalKind` `InvalidArguments`.** The model already read that
+  refusal, but the turn's record said that the tool had failed and named no kind. Migration: count such a call as refused, not as failed.
+
 ## [0.104.0] - 2026-12-28
 
 ### Added

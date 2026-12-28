@@ -3,6 +3,7 @@ using IndexThinking.Agents;
 using IronHive.Agent.Invocation;
 using IronHive.Agent.Loop;
 using IronHive.Agent.Mcp;
+using IronHive.Agent.Mode;
 using IronHive.Agent.Tests.Mocks;
 using Microsoft.Extensions.AI;
 using ModelContextProtocol.Protocol;
@@ -42,6 +43,31 @@ public class ToolFailureOutcomeTests
         var response = await new AgentLoop(client).RunAsync("act", TestContext.Current.CancellationToken);
 
         Assert.True(response.ToolCalls[0].Success);
+    }
+
+    [Fact]
+    public void ACallThatDidNotArriveWhole_IsReportedAsTheRefusalThatAnsweredIt()
+    {
+        var call = new FunctionCallContent("c1", "WriteFile") { Exception = new JsonException("the output limit was reached") };
+        var refusal = new ToolCallRefusal(ToolCallRefusalKind.InvalidArguments, "its arguments could not be parsed (the output limit was reached).");
+
+        var outcome = Assert.Single(ToolCallResultFactory.Extract([call], [new FunctionResultContent("c1", refusal)]));
+
+        Assert.False(outcome.Success);
+        Assert.Equal(ToolCallRefusalKind.InvalidArguments, outcome.RefusalKind);
+        Assert.Contains("the output limit was reached", outcome.Result);
+    }
+
+    [Fact]
+    public void ACallThatDidNotArriveWhole_AndThatNothingAnswered_IsAFailureWithTheReason()
+    {
+        var call = new FunctionCallContent("c1", "WriteFile") { Exception = new JsonException("the output limit was reached") };
+
+        var outcome = Assert.Single(ToolCallResultFactory.Extract([call], []));
+
+        Assert.False(outcome.Success);
+        Assert.Null(outcome.RefusalKind);
+        Assert.Equal("the output limit was reached", outcome.Result);
     }
 
     [Fact]
