@@ -6,9 +6,23 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 
 ## [Unreleased]
 
+### Security
+- **Breaking (observed): deep research opens public internet addresses only: `DeepResearchOptions.PublicAddressesOnly`** (on by default). Search results decide
+  which pages it reads, and a result could name, resolve to or redirect to a loopback, private or cloud-metadata address. Such a page is not requested; it is
+  reported as not opened, with the reason. Migration: set it to `false` for an app that reaches the internet through a proxy (no proxy is used to read pages
+  while it is on) or that researches an intranet. With `UseWebFluxPackage`, `WebFluxConfiguration.Http.PublicAddressesOnly` decides instead.
+
 ### Fixed
+- **Breaking (observed): `HttpTimeout` and `MaxRetries` of deep research reach the clients that send its requests.** Both were built with an unnamed
+  `HttpClient`, so neither option had an effect on them. A page that answers 5xx, 408 or 429, or does not connect, is now tried again up to `MaxRetries` times
+  within `HttpTimeout`. A search query is repeated by the search step, as before. Migration: `MaxRetries = 0` tries once.
+- **Breaking (observed): cancelling deep research while a page is read throws `OperationCanceledException`.** It was reported as a page that timed out.
+  Migration: none for a caller that already handles its own cancellation.
 - **Breaking (observed): a tool call cut off at the output limit is reported as refused, with `RefusalKind` `InvalidArguments`.** The model already read that
   refusal, but the turn's record said that the tool had failed and named no kind. Migration: count such a call as refused, not as failed.
+
+### Dependencies
+- `WebFlux` 0.33.0 -> 0.34.0.
 
 ## [0.104.0] - 2026-12-28
 

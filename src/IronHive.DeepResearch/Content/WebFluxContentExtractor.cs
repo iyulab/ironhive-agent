@@ -4,6 +4,7 @@ using IronHive.DeepResearch.Abstractions;
 using IronHive.DeepResearch.Models.Content;
 using IronHive.DeepResearch.Options;
 using Microsoft.Extensions.Logging;
+using WebFlux.Services;
 
 namespace IronHive.DeepResearch.Content;
 
@@ -83,17 +84,23 @@ public partial class WebFluxContentExtractor : IContentExtractor, IDisposable
 
             return processed;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             LogContentExtractionTimeout(_logger, url);
             return CreateFailedResult(url, "요청 타임아웃");
+        }
+        catch (HttpRequestException ex) when (PublicAddresses.IsRefusal(ex))
+        {
+            LogPrivateAddressRefused(_logger, url);
+            return CreateFailedResult(url,
+                "The page was not opened: its address is not a public internet address (DeepResearchOptions.PublicAddressesOnly).");
         }
         catch (HttpRequestException ex)
         {
             LogHttpRequestError(_logger, ex, url);
             return CreateFailedResult(url, $"HTTP 요청 오류: {ex.Message}");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             LogContentExtractionFailed(_logger, ex, url);
             return CreateFailedResult(url, ex.Message);
@@ -161,6 +168,9 @@ public partial class WebFluxContentExtractor : IContentExtractor, IDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Content extraction timeout: {Url}")]
     private static partial void LogContentExtractionTimeout(ILogger logger, string url);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Page not opened, its address is not a public internet address: {Url}")]
+    private static partial void LogPrivateAddressRefused(ILogger logger, string url);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "HTTP request error: {Url}")]
     private static partial void LogHttpRequestError(ILogger logger, Exception? exception, string url);

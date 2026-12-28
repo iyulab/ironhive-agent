@@ -15,6 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
 using Polly;
 using WebFlux.Extensions;
+using WebFlux.Services;
 
 namespace IronHive.DeepResearch.Extensions;
 
@@ -40,8 +41,7 @@ public static class ServiceCollectionExtensions
 
         // === Phase 1: 검색 인프라 ===
         services.AddSingleton<ISearchResultCache, MemorySearchResultCache>();
-        AddResilientHttpClient<TavilySearchProvider>(services, options);
-        services.AddSingleton<ISearchProvider, TavilySearchProvider>();
+        AddTavilyClient(services, options);
         services.AddSingleton<SearchProviderFactory>();
 
         // === Phase 2: 콘텐츠 추출 ===
@@ -55,8 +55,7 @@ public static class ServiceCollectionExtensions
         else
         {
             services.AddSingleton<ContentProcessor>();
-            AddResilientHttpClient<WebFluxContentExtractor>(services, options);
-            services.AddSingleton<IContentExtractor, WebFluxContentExtractor>();
+            AddPageReader(services, options);
         }
 
         // === Phase 3: 쿼리 계획 ===
@@ -136,8 +135,7 @@ public static class ServiceCollectionExtensions
         services.AddMemoryCache();
         services.AddSingleton<ISearchResultCache, MemorySearchResultCache>();
 
-        AddResilientHttpClient<TavilySearchProvider>(services, options);
-        services.AddSingleton<ISearchProvider, TavilySearchProvider>();
+        AddTavilyClient(services, options);
 
         return services;
     }
@@ -163,8 +161,7 @@ public static class ServiceCollectionExtensions
         else
         {
             services.AddSingleton<ContentProcessor>();
-            AddResilientHttpClient<WebFluxContentExtractor>(services, options);
-            services.AddSingleton<IContentExtractor, WebFluxContentExtractor>();
+            AddPageReader(services, options);
         }
 
         return services;
@@ -188,31 +185,37 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    private static void AddResilientHttpClient<TClient>(
-        IServiceCollection services,
-        DeepResearchOptions options)
-        where TClient : class
+    // The service is resolved through the typed client's own registration. Registered by its implementation type it would be
+    // built with the container's unnamed HttpClient, and nothing configured here would reach it.
+    private static void AddTavilyClient(IServiceCollection services, DeepResearchOptions options)
     {
-        services.AddHttpClient<TClient>(client =>
-            {
-                client.Timeout = options.HttpTimeout;
-            })
-            .AddStandardResilienceHandler(resilienceOptions =>
-            {
-                // 재시도 정책 설정
-                resilienceOptions.Retry.MaxRetryAttempts = options.MaxRetries;
-                resilienceOptions.Retry.Delay = TimeSpan.FromSeconds(1);
-                resilienceOptions.Retry.UseJitter = true;
-                resilienceOptions.Retry.BackoffType = DelayBackoffType.Exponential;
+        // No retry here: the search coordinator repeats a failed query itself (DeepResearchOptions.MaxRetries).
+        services.AddHttpClient<TavilySearchProvider>(client => client.Timeout = options.HttpTimeout);
+        services.AddSingleton<ISearchProvider>(sp => sp.GetRequiredService<TavilySearchProvider>());
+    }
 
-                // 서킷 브레이커 설정
-                resilienceOptions.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(30);
-                resilienceOptions.CircuitBreaker.FailureRatio = 0.5;
-                resilienceOptions.CircuitBreaker.MinimumThroughput = 5;
-                resilienceOptions.CircuitBreaker.BreakDuration = TimeSpan.FromSeconds(30);
+    private static void AddPageReader(IServiceCollection services, DeepResearchOptions options)
+    {
+        var client = services.AddHttpClient<WebFluxContentExtractor>(c => c.Timeout = options.HttpTimeout);
 
-                // 타임아웃 설정
-                resilienceOptions.TotalRequestTimeout.Timeout = options.HttpTimeout * 2;
-            });
+        if (options.PublicAddressesOnly)
+        {
+            client.UseSocketsHttpHandler((handler, _) => PublicAddresses.Require(handler));
+        }
+
+        if (options.MaxRetries > 0)
+        {
+            client.AddResilienceHandler("pages", pipeline => pipeline.AddRetry(new HttpRetryStrategyOptions
+            {
+                MaxRetryAttempts = options.MaxRetries,
+                Delay = TimeSpan.FromSeconds(1),
+                UseJitter = true,
+                BackoffType = DelayBackoffType.Exponential,
+                ShouldHandle = args => ValueTask.FromResult(
+                    HttpClientResiliencePredicates.IsTransient(args.Outcome) && !PublicAddresses.IsRefusal(args.Outcome.Exception)),
+            }));
+        }
+
+        services.AddSingleton<IContentExtractor>(sp => sp.GetRequiredService<WebFluxContentExtractor>());
     }
 }

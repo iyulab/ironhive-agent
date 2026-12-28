@@ -36,9 +36,20 @@ public class DeepResearchOptions
     public TimeSpan HttpTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// 재시도 횟수
+    /// How often a failed search query, and a page that answers with a passing failure (5xx, 408, 429, no connection), is tried
+    /// again. 0 tries once.
     /// </summary>
     public int MaxRetries { get; set; } = 3;
+
+    /// <summary>
+    /// Whether pages are read from public internet addresses only (default <c>true</c>). Search results decide which addresses
+    /// the research opens, so loopback, private and link-local (cloud metadata) addresses are refused, also when a name
+    /// resolves to one or a page redirects to one. The check needs a direct connection: while it is on, no proxy is used to
+    /// read pages, so an app that reaches the internet through a proxy sets this to <c>false</c>.
+    /// With <see cref="UseWebFluxPackage"/> this has no effect: WebFlux reads the pages, and its own
+    /// <c>WebFluxConfiguration.Http.PublicAddressesOnly</c> decides.
+    /// </summary>
+    public bool PublicAddressesOnly { get; set; } = true;
 
     /// <summary>
     /// WebFlux 패키지 기반 콘텐츠 추출 사용 여부
