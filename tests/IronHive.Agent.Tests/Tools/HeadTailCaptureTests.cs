@@ -66,15 +66,17 @@ public class HeadTailCaptureTests
         try
         {
             var tools = new ToolProvider(dir);
-            // ~120k characters of output, the last line being the one a model needs.
+            // ~120k characters of output, the last line being the one a model needs. Few long lines: a shell writes them one
+            // by one, and 12,000 short ones took 10 s on an idle Windows PC and over the time limit on a busy one.
+            var padding = new string('x', 140);
             var command = OperatingSystem.IsWindows()
-                ? "(for /L %i in (1,1,12000) do @echo line-%i-padding) & echo FINAL-SUMMARY"
-                : "for i in $(seq 1 12000); do echo line-$i-padding; done; echo FINAL-SUMMARY";
+                ? $"(for /L %i in (1,1,800) do @echo line-%i-{padding}) & echo FINAL-SUMMARY"
+                : $"for i in $(seq 1 800); do echo line-$i-{padding}; done; echo FINAL-SUMMARY";
 
             var result = await tools.ExecuteCommand(command, timeoutMs: 60_000, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Single(Regex.Matches(result, "FINAL-SUMMARY"));
-            Assert.Contains("line-1-padding", result);
+            Assert.Contains("line-1-" + padding, result);
             Assert.Contains("characters omitted", result);
         }
         finally
