@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
+## [Unreleased]
+
+### Dependencies
+- Re-pinned sibling package(s) `FluxCurator.Core` 0.25.0 -> 0.27.0, `FluxGuard.Remote` 0.32.0 -> 0.33.0, `IronProw.Core` 0.25.11 -> 0.26.0, `TokenMeter` 0.23.0 -> 0.24.0, `ToolCallParser` 0.7.0 -> 0.8.0, `WebFlux` 0.34.0 -> 0.35.0.
+
 ## [0.105.0] - 2026-12-29
 
 ### Security
