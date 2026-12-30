@@ -16,7 +16,8 @@ namespace IronHive.Agent.Context;
 /// <para>The tool only reads what the session already produced. Approval rules see it as read-only (like
 /// <c>advisor</c>), so planning mode and a permission policy allow it.</para>
 /// <para>A read returns at most the manager's tool-result size limit (<see cref="CompactionConfig.MaxToolResultChars"/>,
-/// 30 000 characters by default) and a quarter of a known context window; a longer original is read in parts with
+/// 30 000 characters by default) and, while <see cref="CompactionConfig.MakeRoomInsideTurn"/>
+/// is on, a quarter of a known context window, less beside a large prompt; a longer original is read in parts with
 /// <c>offset</c>.</para>
 /// </remarks>
 public static class CompactedResultTool

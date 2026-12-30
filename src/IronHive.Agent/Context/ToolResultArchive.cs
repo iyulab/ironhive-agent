@@ -43,15 +43,29 @@ internal sealed class ToolResultArchive : IToolResultRetention
     public int Count => _originals.Count;
 
     /// <summary>
-    /// Keeps <paramref name="text"/> as the original of <paramref name="result"/> and returns its id: the result's call id,
-    /// the id an earlier shortening recorded on it, or else a hash of the text (the same text always gets the same id, so
-    /// a placeholder stays the same from one request to the next). When the id is already kept, the longer text stays —
-    /// a shortened copy never replaces the original.
+    /// Keeps <paramref name="text"/> as the original of <paramref name="result"/> and returns its id: the id an earlier
+    /// shortening recorded on it, the result's call id, or else a hash of the text (the same text always gets the same id, so
+    /// a placeholder stays the same from one request to the next). Under a recorded id the longer text stays — a shortened
+    /// copy never replaces the original. A call id that already names another result, as from a server that starts its ids
+    /// again on every response, gets the hash added.
     /// </summary>
     public string Retain(FunctionResultContent result, string text)
     {
-        var id = IdOf(result, text);
-        _originals.AddOrUpdate(id, text, (_, kept) => text.Length > kept.Length ? text : kept);
+        if (result.AdditionalProperties?.TryGetValue(IdProperty, out var recorded) == true && recorded is string recordedId)
+        {
+            _originals.AddOrUpdate(recordedId, text, (_, kept) => text.Length > kept.Length ? text : kept);
+            return recordedId;
+        }
+
+        if (!string.IsNullOrEmpty(result.CallId)
+            && string.Equals(_originals.GetOrAdd(result.CallId, text), text, StringComparison.Ordinal))
+        {
+            return result.CallId;
+        }
+
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)).AsSpan(0, 8));
+        var id = string.IsNullOrEmpty(result.CallId) ? "r-" + hash : $"{result.CallId}-{hash}";
+        _originals[id] = text;
         return id;
     }
 
@@ -59,18 +73,23 @@ internal sealed class ToolResultArchive : IToolResultRetention
 
     public void Clear() => _originals.Clear();
 
-    private static string IdOf(FunctionResultContent result, string text)
+    /// <summary>
+    /// <paramref name="result"/> with <paramref name="text"/> in place of what it returned; its exception, annotations and
+    /// properties stay. The raw representation does not: a client that sends it as it is would send the whole result.
+    /// </summary>
+    internal static FunctionResultContent Shortened(FunctionResultContent result, string text, string property, object? value)
     {
-        if (result.AdditionalProperties?.TryGetValue(IdProperty, out var recorded) == true && recorded is string recordedId)
+        var shortened = new FunctionResultContent(result.CallId, text)
         {
-            return recordedId;
+            Exception = result.Exception,
+            Annotations = result.Annotations,
+            AdditionalProperties = result.AdditionalProperties?.Clone(),
+        };
+        if (value is not null)
+        {
+            (shortened.AdditionalProperties ??= [])[property] = value;
         }
 
-        if (!string.IsNullOrEmpty(result.CallId))
-        {
-            return result.CallId;
-        }
-
-        return "r-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)).AsSpan(0, 8));
+        return shortened;
     }
 }

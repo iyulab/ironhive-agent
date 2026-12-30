@@ -214,6 +214,10 @@ public class ContextManager
         LearnContextWindow(window);
 
         var compacted = await CompactAroundTaskAsync(messages, (int)(window * TargetRatio), _ => _historyCompactor, cancellationToken);
+        if (!MakeRoomInsideTurn)
+        {
+            return compacted;
+        }
 
         // The refusal may say how many tokens the server saw: the window in this counter's tokens.
         var finer = overflow.RequestTokens is > 0 and var seen ? Math.Clamp((double)seen / Math.Max(1, counted), 1, 3) : 1;
@@ -291,6 +295,10 @@ public class ContextManager
             return null;
         }
 
+        // What no reduction takes away: the prompt, the tools and the task.
+        var task = messages.LastOrDefault(m => m.Role == ChatRole.User && !IsInjected(m));
+        Volatile.Write(ref _irreducibleTokens, fixedTokens + _tokenCounter.CountTokens([.. messages.Where(m => m.Role == ChatRole.System || ReferenceEquals(m, task))]));
+
         // The window in this counter's tokens: a provider whose tokenizer cuts finer fills it earlier than the count says.
         var window = (int)(_tokenCounter.MaxContextTokens / _reportedPerCounted);
         var tokens = _tokenCounter.CountTokens(messages) + fixedTokens;
@@ -351,8 +359,9 @@ public class ContextManager
     }
 
     /// <summary>
-    /// How many of <paramref name="part"/>'s characters one read of a kept result returns: at most a quarter of a known window, so
-    /// that what is read back is not shortened again.
+    /// How many of <paramref name="part"/>'s characters one read of a kept result returns: at most a quarter of a known window, and
+    /// no more than there can be room for beside the prompt, the tools and the task (a tenth of the window at least), so that a
+    /// single read is not shortened again.
     /// </summary>
     private int ReadableLength(string part)
     {
@@ -361,7 +370,9 @@ public class ContextManager
             return part.Length;
         }
 
-        var limit = Math.Max(1, _tokenCounter.MaxContextTokens / _reportedPerCounted * RoomRead);
+        var window = _tokenCounter.MaxContextTokens / _reportedPerCounted;
+        var room = (window * RoomEnough) - Volatile.Read(ref _irreducibleTokens);
+        var limit = Math.Max(1, Math.Clamp(room, window * RoomRecentLeast, window * RoomRead));
         var length = part.Length;
         for (var tokens = _tokenCounter.CountTokens(part); tokens > limit && length > 1; tokens = _tokenCounter.CountTokens(part[..length]))
         {
@@ -374,6 +385,7 @@ public class ContextManager
     // How many tokens the provider reported for one this manager counted, in the latest request it reported. Never below 1: a provider
     // that leaves cached tokens out of its number reports too few.
     private double _reportedPerCounted = 1;
+    private int _irreducibleTokens;
     private const int LeastTokensToCompare = 1_000;
 
     /// <summary>Compares what the provider says a request held with what this manager counts for it.</summary>

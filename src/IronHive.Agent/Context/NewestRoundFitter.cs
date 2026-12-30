@@ -17,6 +17,10 @@ internal static class NewestRoundFitter
     // Below this a beginning and an end say nothing beside the note between them.
     private const int LeastResultTokens = 80;
 
+    // On a result shortened without an archive: how many characters are gone, less the note that stands for them. A second
+    // shortening cuts that note away with what is around it and has to name them all.
+    private const string LeftOutProperty = "ironhive.left_out_characters";
+
     /// <summary>The results of the round the request ends with, in order; empty when it has none.</summary>
     internal static List<FunctionResultContent> NewestResults(IReadOnlyList<ChatMessage> messages)
     {
@@ -119,6 +123,7 @@ internal static class NewestRoundFitter
         var sent = ToolResultText.Of(result.Result);
         var text = sent;
         string? id = null;
+        var before = result.AdditionalProperties?.TryGetValue(LeftOutProperty, out var gone) == true && gone is int characters ? characters : 0;
         if (archive is not null)
         {
             // An earlier shortening may have kept the whole of it: cut that, so the positions named are the ones the tool reads by.
@@ -127,20 +132,19 @@ internal static class NewestRoundFitter
         }
 
         var keep = (int)Math.Min(sent.Length, (double)text.Length * tokens / Math.Max(1, count(text)));
-        var cut = Cut(text, keep, id, archive);
+        var (cut, leftOut) = Cut(text, keep, before, id, archive);
         for (var i = 0; i < 12 && keep > 0 && (count(cut) > tokens || cut.Length > sent.Length); i++)
         {
             keep = Math.Min((int)(keep * 0.95 * Math.Min(1, (double)tokens / Math.Max(1, count(cut)))), keep - 1);
-            cut = Cut(text, keep, id, archive);
+            (cut, leftOut) = Cut(text, keep, before, id, archive);
         }
 
-        return new FunctionResultContent(result.CallId, cut)
-        {
-            AdditionalProperties = id is null ? null : new AdditionalPropertiesDictionary { [ToolResultArchive.IdProperty] = id },
-        };
+        return id is null
+            ? ToolResultArchive.Shortened(result, cut, LeftOutProperty, leftOut)
+            : ToolResultArchive.Shortened(result, cut, ToolResultArchive.IdProperty, id);
     }
 
-    private static string Cut(string text, int keep, string? id, ToolResultArchive? archive)
+    private static (string Text, int LeftOut) Cut(string text, int keep, int before, string? id, ToolResultArchive? archive)
     {
         keep = Math.Clamp(keep, 0, text.Length);
         var head = keep * 2 / 3;
@@ -171,9 +175,9 @@ internal static class NewestRoundFitter
 
         var note = id is null || archive is null
             ? string.Create(CultureInfo.InvariantCulture,
-                $"\n[{tail - head:N0} characters left out here to fit the context window. Ask for a smaller part to read them.]\n")
+                $"\n[{before + tail - head:N0} characters left out here to fit the context window. Ask for a smaller part to read them.]\n")
             : string.Create(CultureInfo.InvariantCulture,
                 $"\n[Characters {head:N0}–{tail:N0} of {text.Length:N0} left out here to fit the context window. Call {archive.ToolName} with id \"{id}\" and offset {head} to read them.]\n");
-        return string.Concat(text.AsSpan(0, head), note, text.AsSpan(tail));
+        return (string.Concat(text.AsSpan(0, head), note, text.AsSpan(tail)), before + tail - head - note.Length);
     }
 }

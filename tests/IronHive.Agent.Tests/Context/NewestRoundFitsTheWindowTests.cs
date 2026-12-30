@@ -182,6 +182,89 @@ public class NewestRoundFitsTheWindowTests
     }
 
     [Fact]
+    public async Task ARefusedRequest_WithRoomMakingOff_IsNotShortened()
+    {
+        var manager = Manager(makeRoom: false);
+        var messages = OneRound([.. Enumerable.Range(0, 7).Select(i => Paths(i, 200))]);
+        var model = new Model { RefuseOnce = new ContextOverflowException("too long") { ContextWindow = Window } };
+
+        await new ToolRoundContextChatClient(model, manager).GetResponseAsync(messages, null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, model.Requests.Count);
+        Assert.DoesNotContain(Results(model.Requests[1]), r => r.Contains("left out here", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ACallIdUsedAgain_ShowsAndReadsBackItsOwnResult()
+    {
+        var manager = Manager();
+        var tool = CompactedResultTool.Create(manager);
+        var options = new ChatOptions { Tools = [tool] };
+        var (first, second) = (Paths(1, 550), Paths(2, 550));
+        await Send(manager, OneRound(first), options);
+
+        var sent = Results(await Send(manager, OneRound(second), options))[0];
+
+        Assert.StartsWith(second.Split('\n')[0], sent, StringComparison.Ordinal);
+        Assert.EndsWith(second.Split('\n')[^1], sent, StringComparison.Ordinal);
+        var id = System.Text.RegularExpressions.Regex.Match(sent, "id \"([^\"]+)\"").Groups[1].Value;
+        var read = (await tool.InvokeAsync(new AIFunctionArguments { ["id"] = id }, TestContext.Current.CancellationToken))!.ToString()!;
+        Assert.StartsWith(second.Split('\n')[0], read, StringComparison.Ordinal);
+        read = (await tool.InvokeAsync(new AIFunctionArguments { ["id"] = "c0" }, TestContext.Current.CancellationToken))!.ToString()!;
+        Assert.StartsWith(first.Split('\n')[0], read, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFailedCall_StaysFailed_AndKeepsItsProperties(bool readable)
+    {
+        var manager = Manager();
+        var options = readable ? new ChatOptions { Tools = [CompactedResultTool.Create(manager)] } : null;
+        var messages = OneRound(Paths(1, 550));
+        var result = messages[^1].Contents.OfType<FunctionResultContent>().Single();
+        result.Exception = new InvalidOperationException("no");
+        result.AdditionalProperties = new AdditionalPropertiesDictionary { ["mine"] = 1 };
+
+        var sent = (await Send(manager, messages, options))[^1].Contents.OfType<FunctionResultContent>().Single();
+
+        Assert.Contains("left out here", ToolResultText.Of(sent.Result), StringComparison.Ordinal);
+        Assert.Same(result.Exception, sent.Exception);
+        Assert.Equal(1, sent.AdditionalProperties!["mine"]);
+        Assert.Single(result.AdditionalProperties);
+    }
+
+    [Fact]
+    public void ShortenedTwice_TheNoteNamesEverythingThatIsGone()
+    {
+        var counter = Manager().TokenCounter;
+        var whole = Paths(1, 550);
+
+        var once = NewestRoundFitter.Fit(OneRound(whole), 4_000, counter.CountTokens, null);
+        var twice = Results(NewestRoundFitter.Fit(once, 1_000, counter.CountTokens, null))[0];
+
+        var note = Assert.Single(System.Text.RegularExpressions.Regex.Matches(twice, "\\n\\[([\\d,]+) characters left out[^\\]]*\\]\\n"));
+        var gone = int.Parse(note.Groups[1].Value.Replace(",", ""), CultureInfo.InvariantCulture);
+        Assert.Equal(whole.Length, twice.Length - note.Length + gone);
+    }
+
+    [Fact]
+    public async Task BesideALargePrompt_WhatIsReadBackIsNotShortenedAgain()
+    {
+        var manager = Manager();
+        var tool = CompactedResultTool.Create(manager);
+        var options = new ChatOptions { Tools = [tool] };
+        var messages = OneRound(Paths(1, 550));
+        messages[0] = new(ChatRole.System, string.Join(' ', Enumerable.Repeat("word", 8_000)));
+        await Send(manager, messages, options);
+        var read = (await tool.InvokeAsync(new AIFunctionArguments { ["id"] = "c0", ["offset"] = 3_000 }, TestContext.Current.CancellationToken))!.ToString()!;
+        messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("again", tool.Name)]));
+        messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent("again", read)]));
+
+        Assert.Equal(read, Results(await Send(manager, messages, options))[^1]);
+    }
+
+    [Fact]
     public async Task AnImageInTheRound_Stays()
     {
         var messages = OneRound(Paths(1, 550), "x");

@@ -127,18 +127,15 @@ public class ToolResultCompactor
                     var compaction = Compact(resultText);
                     if (archive is null)
                     {
-                        compactedContents.Add(new FunctionResultContent(frc.CallId, compaction.CompactedResult));
+                        compactedContents.Add(ToolResultArchive.Shortened(frc, compaction.CompactedResult, ToolResultArchive.IdProperty, null));
                         continue;
                     }
 
                     // The id goes on the shortened result too, so the masker keeps it under the same id (not a hash of
                     // the shortened text) and never replaces the original with the shortened copy.
                     var id = archive.Retain(frc, resultText);
-                    compactedContents.Add(new FunctionResultContent(frc.CallId, string.Concat(compaction.CompactedResult,
-                        $"\n[Shortened. Call {archive.ToolName} with id \"{id}\" to read the whole result.]"))
-                    {
-                        AdditionalProperties = new AdditionalPropertiesDictionary { [ToolResultArchive.IdProperty] = id },
-                    });
+                    compactedContents.Add(ToolResultArchive.Shortened(frc, string.Concat(compaction.CompactedResult,
+                        $"\n[Shortened. Call {archive.ToolName} with id \"{id}\" to read the whole result.]"), ToolResultArchive.IdProperty, id));
                 }
                 else
                 {
