@@ -74,7 +74,7 @@ public class CompactionConfig
     /// whole and every older result is masked even inside a protected turn, so a long single-message task (read a document
     /// section by section, walk a folder) keeps only as much recent output at full size as the budget allows. The unit is
     /// size, not rounds: a round of short results (a write that answers "ok") costs little and does not push out a larger
-    /// result before it. The newest round's results are always sent whole. A masked result names the call that produced it
+    /// result before it. The newest round's results are not masked. A masked result names the call that produced it
     /// and says it can be fetched again with the same call. Masking inside one turn needs the model calls of that turn to
     /// pass through the context manager — add <see cref="ToolRoundContextChatClient"/> inside function invocation
     /// (<c>.UseFunctionInvocation().UseToolRoundContext(contextManager)</c>). Measured with the manager's token counter.
@@ -170,7 +170,8 @@ public class CompactionConfig
     /// add to it, and one long run reached the window with nothing left to do about it. At 70% of the window - messages,
     /// instructions and tool definitions counted - the older tool results are replaced with placeholders until the newest ones
     /// fill 35% of it, and if that is not enough the older conversation is compacted to half the window (the summarizer, when one
-    /// is configured, is called for that). What is sent then stays the same for the turn's later rounds, so the provider's prompt
+    /// is configured, is called for that). When the newest round of tool calls alone is too large for what is left, its results are
+    /// shortened to their beginning and end, the largest first; a <see cref="CompactedResultTool"/> reads the rest. What is sent then stays the same for the turn's later rounds, so the provider's prompt
     /// cache keeps working. Only the requests are reduced. Needs a <see cref="ToolRoundContextChatClient"/> in the pipeline.
     /// Default: <c>true</c>.
     /// </summary>

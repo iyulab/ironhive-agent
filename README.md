@@ -1173,7 +1173,7 @@ Add `.UseToolRoundContext()` with no argument after `UseToolInvocationPipeline()
 when it is constructed over that client.
 
 The budget is size, not rounds: a round of short results (a write answering "ok") costs little and does not push out the
-larger reads before it, and the newest round's results are always sent whole. Pick the budget from the window when you
+larger reads before it, and the newest round's results are not masked. Pick the budget from the window when you
 know it (a quarter of it, say) and a fixed size when you do not. A placeholder names the call — tool and arguments — and
 says the content is no longer visible and that the tool can be called again with the same arguments, so a model that needs
 it re-reads rather than guesses; a masked result keeps the same text on later rounds. The tool calls stay, so the model
@@ -1184,7 +1184,9 @@ request — `History` keeps them in full.
 When the window is known (`MaxContextTokens`, the model catalog, or learned from an overflow), the client also keeps a turn
 from filling it, with or without a budget of your own: once a request - messages, instructions and tool definitions - passes
 70% of the window, older results are masked until the newest fill 35% of it, and if that is not enough the older conversation
-is compacted to half the window, which may call the summarizer. The local token count is corrected by what the provider reported
+is compacted to half the window, which may call the summarizer. When the model asked for so much in one round that this is not
+enough, the results of that round share what is left: small ones stay whole, larger ones keep their beginning and end, and the
+note between them says what was left out (with `CompactedResultTool` registered, also how to read it). The local token count is corrected by what the provider reported
 for the request before, so a tokenizer that cuts finer does not fill the window unnoticed. The latest user message is kept word for word. The rounds that follow start from the shortened messages, so
 the beginning of the prompt stays the same and the provider's cache keeps working. `CompactionConfig.MakeRoomInsideTurn = false`
 turns it off.

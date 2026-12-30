@@ -6,6 +6,15 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 
 ## [Unreleased]
 
+### Fixed
+- **Breaking (observed): one round of several tool calls no longer overflows a known window.** The results of the newest round were always sent whole, so seven
+  file listings asked for at once made a request of 17,800 tokens for a window of 16,384. When masking and compaction are not enough, the results of that round
+  now share what is left: small ones stay whole, larger ones keep their beginning and end around a note that says what was left out and, with
+  `CompactedResultTool`, how to read it. A request the server refused as too long is shortened the same way before the one retry. Migration: none;
+  `CompactionConfig.MakeRoomInsideTurn = false` sends the round whole as before.
+- **`retrieve_tool_result` returns at most a quarter of a known window per read.** With the default limit of 30,000 characters one read could fill a small window.
+  A longer result is read in parts, as before.
+
 ### Dependencies
 - Re-pinned sibling package(s) `FluxCurator.Core` 0.25.0 -> 0.27.0, `FluxGuard.Remote` 0.32.0 -> 0.33.0, `IronProw.Core` 0.25.11 -> 0.26.0, `TokenMeter` 0.23.0 -> 0.24.0, `ToolCallParser` 0.7.0 -> 0.8.0, `WebFlux` 0.34.0 -> 0.35.0.
 

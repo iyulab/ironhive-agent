@@ -204,14 +204,20 @@ public class ContextManager
     internal async Task<IReadOnlyList<ChatMessage>> CompactAfterOverflowAsync(
         IReadOnlyList<ChatMessage> messages,
         ContextOverflowException overflow,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int fixedTokens = 0)
     {
         var window = overflow.ContextWindow is > 0 and var stated
             ? stated
             : overflow.RequestTokens is > 0 and var sent ? sent : _tokenCounter.CountTokens(messages);
+        var counted = _tokenCounter.CountTokens(messages) + fixedTokens;
         LearnContextWindow(window);
 
-        return await CompactAroundTaskAsync(messages, (int)(window * TargetRatio), _ => _historyCompactor, cancellationToken);
+        var compacted = await CompactAroundTaskAsync(messages, (int)(window * TargetRatio), _ => _historyCompactor, cancellationToken);
+
+        // The refusal may say how many tokens the server saw: the window in this counter's tokens.
+        var finer = overflow.RequestTokens is > 0 and var seen ? Math.Clamp((double)seen / Math.Max(1, counted), 1, 3) : 1;
+        return FitNewestRound(compacted, fixedTokens, (int)(window / finer), TargetRatio);
     }
 
     /// <summary>
@@ -264,6 +270,8 @@ public class ContextManager
     private const double RoomRecent = 0.30;
     private const double RoomRecentLeast = 0.10;
     private const double RoomNote = 0.25;
+    private const double RoomFull = 0.90;
+    private const double RoomRead = 0.25;
 
     // The compactor of the once-per-turn preparation keeps half the window and leaves alone what would free less than a quarter
     // of it: between the two it has nothing to do at three quarters full, which is when room is needed. This one takes
@@ -286,7 +294,8 @@ public class ContextManager
         // The window in this counter's tokens: a provider whose tokenizer cuts finer fills it earlier than the count says.
         var window = (int)(_tokenCounter.MaxContextTokens / _reportedPerCounted);
         var tokens = _tokenCounter.CountTokens(messages) + fixedTokens;
-        if (tokens <= window * RoomTrigger || (crowdedAt is { } before && tokens < before + (window / 10)))
+        var crowded = crowdedAt is { } before && tokens < before + (window / 10);
+        if (tokens <= window * (crowded ? RoomFull : RoomTrigger))
         {
             return null;
         }
@@ -294,13 +303,14 @@ public class ContextManager
         var shorter = messages;
         if (RoomMaskingMinResultLength is { } minimum)
         {
+            // Crowded and nearly full: everything but the newest round.
             shorter = new ToolResultMasker(
-                protectedTurns: int.MaxValue, minimum, (int)(window * RoomResults), new ContextTokenCounterAdapter(_tokenCounter))
+                protectedTurns: int.MaxValue, minimum, crowded ? 0 : (int)(window * RoomResults), new ContextTokenCounterAdapter(_tokenCounter))
                 .Mask(messages, _archive);
             tokens = _tokenCounter.CountTokens(shorter) + fixedTokens;
         }
 
-        if (tokens > window * RoomEnough)
+        if (!crowded && tokens > window * RoomEnough)
         {
             var target = Math.Max(1, (int)(window * RoomTarget) - fixedTokens);
             var system = _tokenCounter.CountTokens([.. shorter.Where(m => m.Role == ChatRole.System)]);
@@ -313,7 +323,52 @@ public class ContextManager
             tokens = _tokenCounter.CountTokens(shorter) + fixedTokens;
         }
 
-        return (shorter, tokens > window * RoomTrigger ? tokens : null);
+        if (tokens > window * RoomTrigger)
+        {
+            shorter = FitNewestRound(shorter, fixedTokens, window, RoomTrigger);
+            tokens = _tokenCounter.CountTokens(shorter) + fixedTokens;
+        }
+
+        return (shorter, tokens <= window * RoomTrigger ? null : crowded ? crowdedAt : tokens);
+    }
+
+    /// <summary>
+    /// Shortens the newest round's results when the request is still over <paramref name="share"/> of the window: they get what
+    /// everything else leaves of it. Where the rest is already past the share they get a tenth of the window, as far as that fits.
+    /// </summary>
+    private IReadOnlyList<ChatMessage> FitNewestRound(IReadOnlyList<ChatMessage> messages, int fixedTokens, int window, double share)
+    {
+        var total = _tokenCounter.CountTokens(messages) + fixedTokens;
+        if (total <= window * share)
+        {
+            return messages;
+        }
+
+        var results = NewestRoundFitter.NewestResults(messages).Sum(r => _tokenCounter.CountTokens(ToolResultText.Of(r.Result)));
+        var others = total - results;
+        var budget = Math.Max((window * share) - others, Math.Min(window * RoomRecentLeast, (window * RoomFull) - others));
+        return NewestRoundFitter.Fit(messages, (int)Math.Max(0, budget), _tokenCounter.CountTokens, _archive);
+    }
+
+    /// <summary>
+    /// How many of <paramref name="part"/>'s characters one read of a kept result returns: at most a quarter of a known window, so
+    /// that what is read back is not shortened again.
+    /// </summary>
+    private int ReadableLength(string part)
+    {
+        if (!MakeRoomInsideTurn || _tokenCounter.IsContextWindowEstimated)
+        {
+            return part.Length;
+        }
+
+        var limit = Math.Max(1, _tokenCounter.MaxContextTokens / _reportedPerCounted * RoomRead);
+        var length = part.Length;
+        for (var tokens = _tokenCounter.CountTokens(part); tokens > limit && length > 1; tokens = _tokenCounter.CountTokens(part[..length]))
+        {
+            length = Math.Max(1, (int)(length * 0.95 * limit / tokens));
+        }
+
+        return length < part.Length && length > 1 && char.IsHighSurrogate(part[length - 1]) ? length - 1 : length;
     }
 
     // How many tokens the provider reported for one this manager counted, in the latest request it reported. Never below 1: a provider
@@ -467,7 +522,7 @@ public class ContextManager
     /// </summary>
     internal ToolResultArchive EnableResultRetention(string toolName)
     {
-        var archive = new ToolResultArchive(toolName, _toolResultCompactor?.MaxResultChars ?? CompactionConfig.DefaultMaxToolResultChars);
+        var archive = new ToolResultArchive(toolName, _toolResultCompactor?.MaxResultChars ?? CompactionConfig.DefaultMaxToolResultChars, ReadableLength);
         return Interlocked.CompareExchange(ref _archive, archive, null) ?? archive;
     }
 

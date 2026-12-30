@@ -16,7 +16,8 @@ namespace IronHive.Agent.Context;
 /// <para>The tool only reads what the session already produced. Approval rules see it as read-only (like
 /// <c>advisor</c>), so planning mode and a permission policy allow it.</para>
 /// <para>A read returns at most the manager's tool-result size limit (<see cref="CompactionConfig.MaxToolResultChars"/>,
-/// 30 000 characters by default); a longer original is read in parts with <c>offset</c>.</para>
+/// 30 000 characters by default) and a quarter of a known context window; a longer original is read in parts with
+/// <c>offset</c>.</para>
 /// </remarks>
 public static class CompactedResultTool
 {
@@ -57,9 +58,8 @@ public static class CompactedResultTool
                 $"The offset {offset} is outside the result \"{id}\", which has {original.Length:N0} characters.");
         }
 
-        var length = Math.Min(archive.MaxChars, original.Length - offset);
-        var part = original.Substring(offset, length);
-        var end = offset + length;
+        var part = archive.Part(original, offset);
+        var end = offset + part.Length;
         if (end >= original.Length && offset == 0)
         {
             return part;

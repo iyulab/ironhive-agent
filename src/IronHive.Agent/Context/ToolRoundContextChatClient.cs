@@ -20,7 +20,7 @@ namespace IronHive.Agent.Context;
 /// <para>
 /// With <see cref="Context.ContextManager.MakeRoomInsideTurn"/> on, a request that comes close to a known window is shortened before
 /// it is sent: older tool results masked, then - if that is not enough - older conversation compacted, which may call the
-/// summarizer. The turn's later rounds start from the shortened messages, so the prompt keeps its beginning.
+/// summarizer, then - if the newest round alone is too large - its results shortened to their beginning and end. The turn's later rounds start from the shortened messages, so the prompt keeps its beginning.
 /// How close is judged with the size the provider reported for the request before, not with the local count alone.
 /// </para>
 /// <para>
@@ -99,7 +99,7 @@ public sealed class ToolRoundContextChatClient : DelegatingChatClient
         }
         catch (ContextOverflowException overflow) when (_contextManager is { CompactOnOverflow: true })
         {
-            request = await CompactAfterOverflowAsync(original, request, overflow, cancellationToken);
+            request = await CompactAfterOverflowAsync(original, request, overflow, options, cancellationToken);
             response = await base.GetResponseAsync(request, options, cancellationToken);
         }
 
@@ -133,7 +133,7 @@ public sealed class ToolRoundContextChatClient : DelegatingChatClient
             {
                 // Nothing has been yielded yet, so the call can still be made again as if it were the first.
                 await updates.DisposeAsync();
-                request = await CompactAfterOverflowAsync(original, request, overflow, cancellationToken);
+                request = await CompactAfterOverflowAsync(original, request, overflow, options, cancellationToken);
                 updates = base.GetStreamingResponseAsync(request, options, cancellationToken).GetAsyncEnumerator(cancellationToken);
                 any = await updates.MoveNextAsync();
             }
@@ -193,10 +193,10 @@ public sealed class ToolRoundContextChatClient : DelegatingChatClient
 
     private async Task<IReadOnlyList<ChatMessage>> CompactAfterOverflowAsync(
         IReadOnlyList<ChatMessage> original, IEnumerable<ChatMessage> sent, ContextOverflowException overflow,
-        CancellationToken cancellationToken)
+        ChatOptions? options, CancellationToken cancellationToken)
     {
         var compacted = await _contextManager!.CompactAfterOverflowAsync(
-            sent as IReadOnlyList<ChatMessage> ?? [.. sent], overflow, cancellationToken);
+            sent as IReadOnlyList<ChatMessage> ?? [.. sent], overflow, cancellationToken, _contextManager.CountFixedTokens(options));
         _shortened = ([.. original], compacted, null);
         return compacted;
     }

@@ -18,8 +18,11 @@ internal sealed class ToolResultArchive : IToolResultRetention
 
     private readonly ConcurrentDictionary<string, string> _originals = new(StringComparer.Ordinal);
 
-    public ToolResultArchive(string toolName, int maxChars)
+    private readonly Func<string, int>? _readableLength;
+
+    public ToolResultArchive(string toolName, int maxChars, Func<string, int>? readableLength = null)
     {
+        _readableLength = readableLength;
         ToolName = toolName;
         MaxChars = maxChars;
     }
@@ -29,6 +32,13 @@ internal sealed class ToolResultArchive : IToolResultRetention
 
     /// <summary>The most characters one read returns; a longer original is read in parts.</summary>
     public int MaxChars { get; }
+
+    /// <summary>The part of <paramref name="original"/> one read from <paramref name="offset"/> returns: at most <see cref="MaxChars"/>, less when that would crowd the window.</summary>
+    public string Part(string original, int offset)
+    {
+        var part = original.Substring(offset, Math.Min(MaxChars, original.Length - offset));
+        return _readableLength is null ? part : part[.._readableLength(part)];
+    }
 
     public int Count => _originals.Count;
 
