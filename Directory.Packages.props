@@ -20,7 +20,7 @@
     <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="11.1.0" />
     <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="11.1.0" />
     <!-- OpenAI SDK -->
-    <PackageVersion Include="ModelContextProtocol" Version="2.4.1" />
+    <PackageVersion Include="ModelContextProtocol" Version="2.5.0" />
     <PackageVersion Include="OpenAI" Version="2.15.0" />
     <!-- DI -->
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
