@@ -28,7 +28,7 @@ public class NewestRoundFitsTheWindowTests
 
     private static List<ChatMessage> OneRound(params string[] results) =>
     [
-        new(ChatRole.System, string.Join(' ', Enumerable.Repeat("word", 3_000))),
+        new(ChatRole.System, string.Join(' ', Enumerable.Repeat("word", 7_000))),
         new(ChatRole.User, "read them all"),
         new(ChatRole.Assistant, [.. results.Select((_, i) => (AIContent)new FunctionCallContent($"c{i}", "list", new Dictionary<string, object?> { ["n"] = i }))]),
         new(ChatRole.Tool, [.. results.Select((r, i) => (AIContent)new FunctionResultContent($"c{i}", r))]),
@@ -86,6 +86,34 @@ public class NewestRoundFitsTheWindowTests
         Assert.Equal(small, sent[0]);
         Assert.Equal(small, sent[2]);
         Assert.Contains("left out here", sent[1], StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(230)]
+    [InlineData(270)]
+    public async Task AReadThatFits_IsNotShortened_HoweverMuchOfTheWindowItTakes(int lines)
+    {
+        // 8,000 tokens, one file a round: each one is most of the window, and none has to be read twice.
+        var manager = ContextManager.ForModel("some-local-model-not-in-the-catalog", new CompactionConfig
+        {
+            MaxContextTokens = 8_000,
+            EnableObservationMasking = false,
+            ProtectRecentTokens = 3_000,
+            MinimumPruneTokens = 1_500,
+        });
+        var model = new Model();
+        var client = new ToolRoundContextChatClient(model, manager);
+        List<ChatMessage> messages = [new(ChatRole.System, string.Join(' ', Enumerable.Repeat("word", 2_200))), new(ChatRole.User, "read them one at a time")];
+        for (var round = 0; round < 5; round++)
+        {
+            messages.Add(new(ChatRole.Assistant, [new FunctionCallContent($"r{round}", "read")]));
+            messages.Add(new(ChatRole.Tool, [new FunctionResultContent($"r{round}", Paths(round, lines))]));
+            await client.GetResponseAsync(messages, null, TestContext.Current.CancellationToken);
+
+            Assert.Equal(Paths(round, lines), Results(model.Requests[^1])[^1]);
+        }
+
+        Assert.All(model.Requests, r => Assert.True(manager.TokenCounter.CountTokens(r) <= 8_000));
     }
 
     [Fact]

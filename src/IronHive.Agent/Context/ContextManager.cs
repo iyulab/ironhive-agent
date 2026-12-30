@@ -331,7 +331,9 @@ public class ContextManager
             tokens = _tokenCounter.CountTokens(shorter) + fixedTokens;
         }
 
-        if (tokens > window * RoomTrigger)
+        // Only a round that does not fit is cut. One that fits is worth more whole: a model given a part of a file reads the rest in
+        // pieces, and each piece pushes the one before it out of the window.
+        if (tokens > window * RoomFull)
         {
             shorter = FitNewestRound(shorter, fixedTokens, window, RoomTrigger);
             tokens = _tokenCounter.CountTokens(shorter) + fixedTokens;
