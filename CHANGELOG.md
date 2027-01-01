@@ -9,6 +9,7 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 ### Dependencies
 - Re-pinned `ModelContextProtocol` 2.4.1 -> 2.5.0.
 - Re-pinned sibling package(s) `FluxGuard.Remote` 0.33.0 -> 0.34.0.
+- Re-pinned sibling package(s) `FluxCurator.Core` 0.27.0 -> 0.30.0, `WebFlux` 0.35.0 -> 0.36.0.
 
 ## [0.106.0] - 2026-12-30
 
