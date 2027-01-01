@@ -37,7 +37,7 @@
          TreatWarningsAsErrors do not inherit the advisory transitively. -->
     <PackageVersion Include="Microsoft.Bcl.Memory" Version="11.0.1" />
     <!-- FluxGuard (IronHive.Agent.FluxGuard satellite: FluxGuard-backed IMcpToolCallGuard / IToolResultGuard) -->
-    <PackageVersion Include="FluxGuard.Remote" Version="0.33.0" />
+    <PackageVersion Include="FluxGuard.Remote" Version="0.34.0" />
     <!-- DeepResearch dependencies -->
     <PackageVersion Include="WebFlux" Version="0.35.0" />
     <PackageVersion Include="FluxCurator.Core" Version="0.27.0" />
