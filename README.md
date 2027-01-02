@@ -1192,6 +1192,9 @@ When older conversation is compacted, a short reply («No.») and the assistant 
 summarized together with one line per question and its answer. For a conversation whose important content is of another kind, say
 what the summary has to preserve with `CompactionConfig.SummaryInstructions`; it replaces the built-in instructions.
 
+The summary gets a quarter of what it replaces, up to half the compaction target and 2,000 tokens; the oldest user messages join it when they do not fit
+beside it. On a small window that is still little: compacted to half its length, a short interview keeps most of its answers, not all of them.
+
 When the window is known (`MaxContextTokens`, the model catalog, or learned from an overflow), the client also keeps a turn
 from filling it, with or without a budget of your own: once a request - messages, instructions and tool definitions - passes
 70% of the window, older results are masked until the newest fill 35% of it, and if that is not enough the older conversation

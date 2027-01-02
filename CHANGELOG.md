@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0, a minor release may contain
 breaking changes, and each one is marked **Breaking** with a migration note.
 
+## [Unreleased]
+
+### Fixed
+- **Breaking (observed): on a small window a compaction's summary gets room for what it replaces.** It had what the kept messages left over, sometimes a few
+  lines, while the oldest user messages stayed word for word. It now has a quarter of the messages being compacted, up to half the compaction target and
+  2,000 tokens, and more of the oldest user messages join it. Large windows get the same room as before, except that `UseAnchoredCompaction` also
+  reserves it there. The built-in instructions put the questions and answers first. Measured on 28 mock consultations (274 yes/no questions) and 22 written
+  coding sessions (220), each compacted to half its length: a model could still tell 89% and 79% of the answers instead of 70% and 74%, and with
+  `UseAnchoredCompaction` 84% and 81% instead of 76% and 79%. Migration: none; `SummaryInstructions` replaces the instructions.
+- **A summary that is longer than twice what it was asked to stay under is cut to its first lines.** A model that fell into repeating itself wrote one of four times the
+  window.
+
 ## [0.107.0] - 2027-01-02
 
 ### Added

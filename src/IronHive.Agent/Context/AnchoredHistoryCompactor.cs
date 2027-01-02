@@ -118,7 +118,7 @@ public partial class AnchoredHistoryCompactor : HistoryCompactorBase
         // Keep user messages verbatim; the oldest join the summary when they alone exceed the target
         var groups = GroupMessages([.. prunable.Where(m => !IsStateBlock(m))]);
         var keep = groups.Select(group => IsUserMessageGroup(group) || IsAnsweredQuestion(group)).ToArray();
-        var keepBudget = Math.Max(0, targetTokens - stateBlockTokens - SummaryFloorTokens);
+        var keepBudget = Math.Max(0, targetTokens - stateBlockTokens - (Summarizer is null ? SummaryFloorTokens : SummaryRoom(targetTokens, prunableTokens)));
         DemoteOldestUntilWithin(groups, keep, keepBudget, IsAnsweredQuestion);
         DemoteOldestUntilWithin(groups, keep, keepBudget, _ => true);
         var restTargetTokens = Math.Max(0, targetTokens - stateBlockTokens - KeptTokens(groups, keep));
@@ -445,7 +445,7 @@ public partial class AnchoredHistoryCompactor : HistoryCompactorBase
             - Failed approaches and why they failed (IMPORTANT: prevents repeating mistakes)
             - Specific file paths, error codes, and technical details
             - Current progress and next steps
-            {AnswersInstruction}
+            - Where the assistant asked something and the user answered: one line per question, in the order they came, the question in a few words, then the answer in a few words, keeping every yes, no, number and name (for example: "fever? no")
             """
             : SummaryInstructions;
 
@@ -464,7 +464,7 @@ public partial class AnchoredHistoryCompactor : HistoryCompactorBase
             """;
 
         var response = await Summarizer!.GetResponseAsync(prompt, cancellationToken: cancellationToken);
-        return response.Text ?? string.Empty;
+        return WithinTwice(response.Text ?? string.Empty, summaryTargetTokens);
     }
 
     private List<ChatMessage> BuildAnchorTruncation(

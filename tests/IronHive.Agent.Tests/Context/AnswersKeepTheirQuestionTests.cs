@@ -8,14 +8,14 @@ namespace IronHive.Agent.Tests.Context;
 /// </summary>
 public class AnswersKeepTheirQuestionTests
 {
-    private sealed class Summarizer : IChatClient
+    private sealed class Summarizer(string summary = "the summary") : IChatClient
     {
         public List<string> Prompts { get; } = [];
 
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
         {
             Prompts.Add(string.Concat(messages.Select(m => m.Text)));
-            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "the summary")));
+            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, summary)));
         }
 
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
@@ -89,6 +89,36 @@ public class AnswersKeepTheirQuestionTests
         Assert.Contains("Keep the blood pressure readings.", prompt, StringComparison.Ordinal);
         Assert.Contains("No, not 1.", prompt, StringComparison.Ordinal);
         Assert.DoesNotContain("fever? no", prompt, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnASmallWindow_TheSummaryGetsRoomForWhatItReplaces(bool anchored)
+    {
+        using var summarizer = new Summarizer();
+        var history = Interview(80);
+
+        await Manager(summarizer, anchored).PrepareHistoryAsync(history, TestContext.Current.CancellationToken);
+
+        var limit = System.Text.RegularExpressions.Regex.Match(Assert.Single(summarizer.Prompts), @"under (\d+) tokens").Groups[1].Value;
+        var older = new ContextTokenCounter("unlisted-model", 100_000).CountTokens(history);
+        Assert.InRange(int.Parse(limit, System.Globalization.CultureInfo.InvariantCulture), older / 12, older);
+    }
+
+    [Theory]
+    [InlineData(false, "\n")]
+    [InlineData(true, "\n")]
+    [InlineData(false, " ")]
+    public async Task ASummaryThatDoesNotEnd_IsCut(bool anchored, string between)
+    {
+        var endless = "First line.\n" + string.Join(between, Enumerable.Repeat("The same thing was said again.", 5_000));
+        using var summarizer = new Summarizer(endless);
+
+        var prepared = await Manager(summarizer, anchored).PrepareHistoryAsync(Interview(80), TestContext.Current.CancellationToken);
+
+        Assert.Contains(prepared, m => m.Role == ChatRole.System && m.Text.Contains("First line.", StringComparison.Ordinal));
+        Assert.InRange(new ContextTokenCounter("unlisted-model", 100_000).CountTokens(prepared), 1, 1_600);
     }
 
     [Fact]

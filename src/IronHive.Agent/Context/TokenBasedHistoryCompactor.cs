@@ -95,7 +95,7 @@ public class TokenBasedHistoryCompactor : HistoryCompactorBase
         var important = groups.Select(IsImportantGroup).ToArray();
 
         // Leave room for the summary of what is not kept.
-        var keepBudget = Math.Max(0, targetTokens - Math.Clamp(targetTokens / 4, SummaryFloorTokens, SummaryRoomTokens));
+        var keepBudget = Math.Max(0, targetTokens - SummaryRoom(targetTokens, prunableTokens));
         DemoteOldestUntilWithin(groups, important, keepBudget, IsToolGroup);
         DemoteOldestUntilWithin(groups, important, keepBudget, IsAnsweredQuestion);
         DemoteOldestUntilWithin(groups, important, keepBudget, group => !IsToolGroup(group));

@@ -36,8 +36,9 @@ public abstract partial class HistoryCompactorBase : IHistoryCompactor
 
     /// <summary>How a summary is asked to carry what the assistant asked and the user answered.</summary>
     private protected const string AnswersInstruction =
-        "Where the assistant asked something and the user answered, write one line per question, in the order they came: the question "
-        + "in a few words, then the answer in a few words, keeping every yes, no, number and name (for example: \"fever? no\").";
+        "Write one line per question the assistant asked and the user answered, in the order they came: the question in a few words, "
+        + "then the answer in a few words, keeping every yes, no, number and name (for example: \"fever? no\"). Then the other things "
+        + "that were reported, done or agreed on, each once and in a few words. Leave out greetings.";
 
     private readonly IContextTokenCounter _tokenCounter;
     private readonly IChatClient? _summarizer;
@@ -139,9 +140,47 @@ public abstract partial class HistoryCompactorBase : IHistoryCompactor
             """;
 
         var response = await Summarizer.GetResponseAsync(summarizationPrompt, cancellationToken: cancellationToken);
-        var summary = response.Text ?? string.Empty;
+        var summary = WithinTwice(response.Text ?? string.Empty, targetTokens);
 
         return [new ChatMessage(ChatRole.System, $"{SummaryPrefix}{summary}")];
+    }
+
+    /// <summary>
+    /// A summary as the model wrote it, or its first lines when it is longer than twice the <paramref name="tokens"/> it was asked to
+    /// stay under. Models count loosely, and one that falls into repeating itself writes more than the conversation it replaces.
+    /// </summary>
+    private protected string WithinTwice(string summary, int tokens)
+    {
+        var limit = tokens * 2;
+        if (TokenCounter.CountTokens(summary) <= limit)
+        {
+            return summary;
+        }
+
+        var kept = new StringBuilder();
+        foreach (var line in summary.Split('\n'))
+        {
+            // A single line may be the one that does not end
+            var fits = line;
+            while (fits.Length > 0 && TokenCounter.CountTokens(fits) > limit)
+            {
+                fits = fits[..(fits.Length / 2)];
+            }
+
+            limit -= TokenCounter.CountTokens(fits) + 1;
+            if (limit < 0)
+            {
+                break;
+            }
+
+            kept.Append(fits).Append('\n');
+            if (fits.Length < line.Length)
+            {
+                break;
+            }
+        }
+
+        return kept.ToString().TrimEnd();
     }
 
     /// <summary>
@@ -467,8 +506,18 @@ public abstract partial class HistoryCompactorBase : IHistoryCompactor
     /// <summary>Smallest budget a summary of the left-out messages is given.</summary>
     protected const int SummaryFloorTokens = 100;
 
-    /// <summary>The most kept messages give up for the summary of the others: a quarter of the target, up to this.</summary>
+    /// <summary>The most kept messages give up for the summary of the others: a quarter of the target, up to this (see <see cref="SummaryRoom"/>).</summary>
     private protected const int SummaryRoomTokens = 2_000;
+
+    /// <summary>
+    /// What kept messages leave of <paramref name="targetTokens"/> for the summary of the others: a quarter of the target, or a
+    /// quarter of the <paramref name="olderTokens"/> being compacted when that is more, up to half the target. On a small window a
+    /// quarter of the target is a few lines, and what was asked and answered did not fit in them. Without a summarizer there is only
+    /// a note to make room for, and the messages say more than it does.
+    /// </summary>
+    private protected int SummaryRoom(int targetTokens, int olderTokens) =>
+        Math.Clamp(Summarizer is null ? targetTokens / 4 : Math.Max(targetTokens / 4, Math.Min(targetTokens / 2, olderTokens / 4)),
+            SummaryFloorTokens, SummaryRoomTokens);
 
     /// <summary>
     /// What a summary or note gets even when the newest messages leave nothing of the target: a twentieth of the window, up to 500.
