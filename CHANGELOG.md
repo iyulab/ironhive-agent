@@ -6,6 +6,22 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 
 ## [Unreleased]
 
+### Added
+- **`CompactionConfig.UnreducedToolResults`: tools whose results are instructions and are sent whole** (default `load_skill`), up to
+  `UnreducedToolResultTokens` together (default a quarter of the window), newest first.
+- **`CompactionConfig.SummaryInstructions` says what a compaction's summary has to preserve**, in place of the built-in instructions.
+
+### Fixed
+- **Breaking (observed): the text of a loaded skill is no longer cut or masked.** Tool-result compaction kept its first and last lines and observation masking
+  replaced it, so on a small window a model worked from a skill with its middle missing. A skill larger than the limit above is still shortened, and so is
+  one in a newest round that alone does not fit the window. The token-based compactor keeps the skill's call and result too (`ProtectedToolOutputs`).
+  Migration: none; `UnreducedToolResults = []` reduces it as before.
+- **Breaking (observed): compaction keeps a short answer with the question it answers.** User messages were kept and the questions summarized, which left a run of
+  «No.» with nothing to say what each one answered. A reply of up to 300 characters after an assistant message that ends by asking something is now kept or
+  summarized together with it, and the summary is asked for one line per question and answer. On 14 mock consultations compacted to half their length, a
+  model could still tell 87% of 140 yes/no answers instead of 65% (85% instead of 66% with `UseAnchoredCompaction`). When room is short, answered questions
+  join the summary before other user messages do. Migration: none.
+
 ### Dependencies
 - Re-pinned `ModelContextProtocol` 2.4.1 -> 2.5.0.
 - Re-pinned sibling package(s) `FluxGuard.Remote` 0.33.0 -> 0.34.0.

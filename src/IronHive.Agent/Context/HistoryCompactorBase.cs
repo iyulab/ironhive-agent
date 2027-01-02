@@ -13,7 +13,8 @@ namespace IronHive.Agent.Context;
 /// A tool call and its result move together: an assistant message that calls tools and the tool messages that answer
 /// it form one group (<see cref="GroupMessages"/>), and the protected recent region is cut on group boundaries
 /// (<see cref="SplitRecent"/>). Every result also passes <see cref="RemoveUnpairedToolContent"/>, so no compactor
-/// returns a tool result without its call, or a call without its result, before the end of the history.
+/// returns a tool result without its call, or a call without its result, before the end of the history. A short reply and the
+/// question it answers are one group too: «No.» says nothing once the question is gone.
 /// </remarks>
 public abstract partial class HistoryCompactorBase : IHistoryCompactor
 {
@@ -27,8 +28,22 @@ public abstract partial class HistoryCompactorBase : IHistoryCompactor
     // What stays of messages left out without a summary: how much of one message's text
     private const int NotedTextChars = 300;
 
+    // A reply up to this long stays with the question it answers, when the message that asks is no longer than the second limit
+    // and asks near its end
+    private const int ShortReplyChars = 300;
+    private const int QuestionMessageChars = 2_000;
+    private const int QuestionEndChars = 200;
+
+    /// <summary>How a summary is asked to carry what the assistant asked and the user answered.</summary>
+    private protected const string AnswersInstruction =
+        "Where the assistant asked something and the user answered, write one line per question, in the order they came: the question "
+        + "in a few words, then the answer in a few words, keeping every yes, no, number and name (for example: \"fever? no\").";
+
     private readonly IContextTokenCounter _tokenCounter;
     private readonly IChatClient? _summarizer;
+
+    /// <summary>What the summarizer is told to preserve, in place of the built-in instructions (<see cref="CompactionConfig.SummaryInstructions"/>).</summary>
+    public string? SummaryInstructions { get; init; }
 
     /// <summary>
     /// The token counter for measuring message sizes.
@@ -104,10 +119,17 @@ public abstract partial class HistoryCompactorBase : IHistoryCompactor
 
         var conversationText = RenderForSummary(messages);
 
-        var summarizationPrompt = $"""
-            Summarize the following conversation history concisely, as one summary that replaces any earlier summary in it.
+        var instructions = string.IsNullOrWhiteSpace(SummaryInstructions)
+            ? $"""
             Preserve key information: decisions made, tasks completed, important context, and the exact file paths, ids
             and error codes from the tool calls and results.
+            {AnswersInstruction}
+            """
+            : SummaryInstructions;
+
+        var summarizationPrompt = $"""
+            Summarize the following conversation history concisely, as one summary that replaces any earlier summary in it.
+            {instructions}
             Keep the summary under {targetTokens} tokens.
 
             Conversation:
@@ -328,7 +350,8 @@ public abstract partial class HistoryCompactorBase : IHistoryCompactor
 
     /// <summary>
     /// Splits messages into the units compaction moves: an assistant message that calls tools together with the tool
-    /// messages that answer those calls, or a single message. A unit is kept, summarized or dropped whole.
+    /// messages that answer those calls, an assistant message that ends by asking something together with the short
+    /// reply to it (<see cref="IsAnsweredQuestion"/>), or a single message. A unit is kept, summarized or dropped whole.
     /// </summary>
     protected static List<List<ChatMessage>> GroupMessages(IReadOnlyList<ChatMessage> messages)
     {
@@ -348,6 +371,10 @@ public abstract partial class HistoryCompactorBase : IHistoryCompactor
                 {
                     group.Add(messages[++i]);
                 }
+            }
+            else if (i + 1 < messages.Count && IsAnswer(message, messages[i + 1]))
+            {
+                group.Add(messages[++i]);
             }
 
             groups.Add(group);
@@ -457,6 +484,23 @@ public abstract partial class HistoryCompactorBase : IHistoryCompactor
         ArgumentNullException.ThrowIfNull(group);
         return group.Count == 1 && group[0].Role == ChatRole.User;
     }
+
+    /// <summary>Whether <paramref name="group"/> is a question of the assistant's with the user's short reply to it.</summary>
+    protected static bool IsAnsweredQuestion(IReadOnlyList<ChatMessage> group)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        return group.Count == 2 && IsAnswer(group[0], group[1]);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="reply"/> is a short text from the user that follows <paramref name="message"/>, a text of the
+    /// assistant's that ends by asking something. After any other message a short text is a request of its own.
+    /// </summary>
+    internal static bool IsAnswer(ChatMessage message, ChatMessage reply) =>
+        message.Role == ChatRole.Assistant && reply.Role == ChatRole.User && !ContextManager.IsInjected(reply)
+        && message.Contents.All(c => c is TextContent or TextReasoningContent) && reply.Contents.All(c => c is TextContent)
+        && message.Text.Length is > 0 and <= QuestionMessageChars && reply.Text.Length is > 0 and <= ShortReplyChars
+        && message.Text.AsSpan(Math.Max(0, message.Text.Length - QuestionEndChars)).IndexOfAny('?', '？', '؟') >= 0;
 
     /// <summary>
     /// Stops keeping the oldest kept groups that match <paramref name="eligible"/>, one at a time, until the kept groups

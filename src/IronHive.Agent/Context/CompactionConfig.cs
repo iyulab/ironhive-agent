@@ -23,9 +23,31 @@ public class CompactionConfig
     /// and results of other tools are summarized with the rest of the older conversation — the model can call them again.
     /// User messages are always kept. When what is kept still exceeds the target, the oldest of these groups are
     /// summarized too. Default: the built-in file-reading tools (<c>ReadFile</c>, <c>GrepFiles</c>, <c>GlobFiles</c>) and
-    /// their snake_case spellings.
+    /// their snake_case spellings, and <c>load_skill</c>.
     /// </summary>
-    public List<string> ProtectedToolOutputs { get; set; } = ["ReadFile", "GrepFiles", "GlobFiles", "read_file", "grep", "glob"];
+    public List<string> ProtectedToolOutputs { get; set; } = ["ReadFile", "GrepFiles", "GlobFiles", "read_file", "grep", "glob", Skills.SkillsLoader.LoadToolName];
+
+    /// <summary>
+    /// Tools whose results are instructions rather than observations (compared without regard to case): tool-result compaction
+    /// and observation masking leave them whole, newest first, as long as together they fit <see cref="UnreducedToolResultTokens"/>.
+    /// A model that has lost the middle of a file it read can read it again; one that has lost the middle of its instructions does
+    /// not know that a step is missing. Default: <c>load_skill</c>.
+    /// </summary>
+    public List<string> UnreducedToolResults { get; set; } = [Skills.SkillsLoader.LoadToolName];
+
+    /// <summary>
+    /// The most tokens the results of <see cref="UnreducedToolResults"/> may take together and stay whole; one that does not fit is
+    /// reduced like any other result. They do not count against <see cref="ObservationMaskingProtectedTokens"/>.
+    /// <c>null</c> (default): a quarter of the context window.
+    /// </summary>
+    public int? UnreducedToolResultTokens { get; set; }
+
+    /// <summary>
+    /// What the summarizer is told to preserve when older conversation is compacted, in place of the built-in instructions - for a
+    /// conversation whose important content is of another kind, such as an interview or a form. The length limit and the
+    /// conversation itself are always added. <c>null</c> (default): the built-in instructions.
+    /// </summary>
+    public string? SummaryInstructions { get; set; }
 
     /// <summary>
     /// Target compression ratio when compacting (0.0-1.0).

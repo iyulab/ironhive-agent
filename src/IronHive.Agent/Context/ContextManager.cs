@@ -242,9 +242,11 @@ public class ContextManager
             return (await compactorFor(targetTokens).CompactAsync(messages, targetTokens, cancellationToken)).CompactedHistory;
         }
 
-        var task = messages[at];
-        var target = Math.Max(1, targetTokens - _tokenCounter.CountTokens([task]));
-        List<ChatMessage> rest = [.. messages.Where((_, i) => i != at)];
+        // A short reply is the task only together with the question it answers.
+        var from = at > 0 && HistoryCompactorBase.IsAnswer(messages[at - 1], messages[at]) ? at - 1 : at;
+        List<ChatMessage> task = [.. messages.Skip(from).Take(at - from + 1)];
+        var target = Math.Max(1, targetTokens - _tokenCounter.CountTokens(task));
+        List<ChatMessage> rest = [.. messages.Take(from), .. messages.Skip(at + 1)];
         var compacted = (await compactorFor(target).CompactAsync(rest, target, cancellationToken)).CompactedHistory;
 
         // Back in front of the first message that came after it; what replaced the others stands before both.
@@ -255,7 +257,7 @@ public class ContextManager
             index++;
         }
 
-        return [.. compacted.Take(index), task, .. compacted.Skip(index)];
+        return [.. compacted.Take(index), .. task, .. compacted.Skip(index)];
     }
 
     /// <summary>
@@ -312,9 +314,9 @@ public class ContextManager
         if (RoomMaskingMinResultLength is { } minimum)
         {
             // Crowded and nearly full: everything but the newest round.
-            shorter = new ToolResultMasker(
-                protectedTurns: int.MaxValue, minimum, crowded ? 0 : (int)(window * RoomResults), new ContextTokenCounterAdapter(_tokenCounter))
-                .Mask(messages, _archive);
+            var masker = new ToolResultMasker(
+                protectedTurns: int.MaxValue, minimum, crowded ? 0 : (int)(window * RoomResults), new ContextTokenCounterAdapter(_tokenCounter));
+            shorter = ReduceAround(messages, aside => masker.Mask(aside, _archive));
             tokens = _tokenCounter.CountTokens(shorter) + fixedTokens;
         }
 
@@ -526,8 +528,121 @@ public class ContextManager
     {
         ArgumentNullException.ThrowIfNull(history);
         var archive = _archive;
-        var compactedResults = _toolResultCompactor?.CompactToolResults(history, archive) ?? history;
-        return _observationMasker?.Mask(compactedResults, archive) ?? compactedResults;
+        return ReduceAround(history, messages =>
+        {
+            var compactedResults = _toolResultCompactor?.CompactToolResults(messages, archive) ?? messages;
+            return _observationMasker?.Mask(compactedResults, archive) ?? compactedResults;
+        });
+    }
+
+    /// <summary>
+    /// The tools whose results <see cref="ReduceToolResults"/> leaves whole (<see cref="CompactionConfig.UnreducedToolResults"/>).
+    /// Default: <c>load_skill</c>.
+    /// </summary>
+    public IReadOnlyCollection<string> UnreducedToolResults { get; init; } = [Skills.SkillsLoader.LoadToolName];
+
+    /// <summary>
+    /// The most tokens those results may take together (<see cref="CompactionConfig.UnreducedToolResultTokens"/>);
+    /// <c>null</c>: a quarter of the context window.
+    /// </summary>
+    public int? UnreducedToolResultTokens { get; init; }
+
+    private const double UnreducedShare = 0.25;
+
+    /// <summary>
+    /// Runs <paramref name="reduce"/>, which replaces tool results one for one, with the results that stay whole set aside: an empty
+    /// result stands in for each, so it is neither cut nor counted against a budget, and the original goes back in its place.
+    /// </summary>
+    private IReadOnlyList<ChatMessage> ReduceAround(
+        IReadOnlyList<ChatMessage> history, Func<IReadOnlyList<ChatMessage>, IReadOnlyList<ChatMessage>> reduce)
+    {
+        var whole = ResultsLeftWhole(history);
+        if (whole.Count == 0)
+        {
+            return reduce(history);
+        }
+
+        var standIns = new Dictionary<AIContent, AIContent>(ReferenceEqualityComparer.Instance);
+        var aside = history.Select(message =>
+        {
+            if (!message.Contents.Any(whole.Contains))
+            {
+                return message;
+            }
+
+            var copy = message.Clone();
+            copy.Contents = [.. message.Contents.Select(content =>
+            {
+                if (!whole.Contains(content))
+                {
+                    return content;
+                }
+
+                var standIn = new FunctionResultContent(((FunctionResultContent)content).CallId, string.Empty);
+                standIns[standIn] = content;
+                return standIn;
+            })];
+            return copy;
+        }).ToList();
+
+        var reduced = reduce(aside);
+        if (ReferenceEquals(reduced, aside))
+        {
+            return history;
+        }
+
+        return [.. reduced.Select((message, i) =>
+        {
+            if (ReferenceEquals(message, aside[i]))
+            {
+                return history[i];
+            }
+
+            if (message.Contents.Any(standIns.ContainsKey))
+            {
+                message.Contents = [.. message.Contents.Select(content => standIns.GetValueOrDefault(content, content))];
+            }
+
+            return message;
+        })];
+    }
+
+    private HashSet<AIContent> ResultsLeftWhole(IReadOnlyList<ChatMessage> history)
+    {
+        var whole = new HashSet<AIContent>(ReferenceEqualityComparer.Instance);
+        if (UnreducedToolResults.Count == 0)
+        {
+            return whole;
+        }
+
+        // In order, because some servers start their call ids again on every response.
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        var results = new List<FunctionResultContent>();
+        foreach (var content in history.SelectMany(message => message.Contents))
+        {
+            if (content is FunctionCallContent { CallId: not null } call)
+            {
+                names[call.CallId] = call.Name;
+            }
+            else if (content is FunctionResultContent { CallId: not null } result
+                && names.TryGetValue(result.CallId, out var name) && UnreducedToolResults.Contains(name, StringComparer.OrdinalIgnoreCase))
+            {
+                results.Add(result);
+            }
+        }
+
+        var left = UnreducedToolResultTokens ?? (int)(_tokenCounter.MaxContextTokens * UnreducedShare);
+        foreach (var result in Enumerable.Reverse(results))
+        {
+            var tokens = _tokenCounter.CountTokens(ToolResultText.Of(result.Result));
+            if (tokens <= left)
+            {
+                left -= tokens;
+                whole.Add(result);
+            }
+        }
+
+        return whole;
     }
 
     /// <summary>
@@ -733,9 +848,9 @@ public class ContextManager
         ArgumentNullException.ThrowIfNull(config);
 
         IHistoryCompactor CompactorFor(int protectTokens, int pruneTokens) =>
-            config.UseAnchoredCompaction ? new AnchoredHistoryCompactor(tokenCounter, config.WithProtect(protectTokens, pruneTokens), summarizer)
-            : config.UseTokenBasedCompaction ? new TokenBasedHistoryCompactor(tokenCounter, config.WithProtect(protectTokens, pruneTokens), summarizer)
-            : new HistoryCompactor(tokenCounter, summarizer);
+            config.UseAnchoredCompaction ? new AnchoredHistoryCompactor(tokenCounter, config.WithProtect(protectTokens, pruneTokens), summarizer) { SummaryInstructions = config.SummaryInstructions }
+            : config.UseTokenBasedCompaction ? new TokenBasedHistoryCompactor(tokenCounter, config.WithProtect(protectTokens, pruneTokens), summarizer) { SummaryInstructions = config.SummaryInstructions }
+            : new HistoryCompactor(tokenCounter, summarizer) { SummaryInstructions = config.SummaryInstructions };
 
         (ICompactionTrigger Trigger, IHistoryCompactor Compactor) WindowSized(int maxContextTokens)
         {
@@ -776,6 +891,8 @@ public class ContextManager
             MakeRoomInsideTurn = config.MakeRoomInsideTurn,
             RoomMaskingMinResultLength = config.EnableObservationMasking ? config.ObservationMaskingMinResultLength : null,
             TargetRatio = config.TargetRatio,
+            UnreducedToolResults = config.UnreducedToolResults,
+            UnreducedToolResultTokens = config.UnreducedToolResultTokens,
             RebuildForWindow = WindowSized,
             RoomCompactor = recent => CompactorFor(Math.Min(config.ProtectRecentTokens, recent), pruneTokens: 0),
         };

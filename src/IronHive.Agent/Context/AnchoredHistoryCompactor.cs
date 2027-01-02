@@ -12,8 +12,8 @@ namespace IronHive.Agent.Context;
 /// <remarks>
 /// User messages are kept verbatim: the state block and the summary stand in for the rest (assistant replies, tool calls
 /// and their results). A summary can change what a user said — an instruction for one turn read back as a standing rule —
-/// and a user message cannot be fetched again. When the user messages alone exceed the target, the oldest join the
-/// summary first.
+/// and a user message cannot be fetched again. A short reply is kept with the question it answers. When the user messages alone exceed the target, the oldest join the
+/// summary first, answered questions before other messages.
 /// </remarks>
 public partial class AnchoredHistoryCompactor : HistoryCompactorBase
 {
@@ -117,8 +117,10 @@ public partial class AnchoredHistoryCompactor : HistoryCompactorBase
 
         // Keep user messages verbatim; the oldest join the summary when they alone exceed the target
         var groups = GroupMessages([.. prunable.Where(m => !IsStateBlock(m))]);
-        var keep = groups.Select(IsUserMessageGroup).ToArray();
-        DemoteOldestUntilWithin(groups, keep, Math.Max(0, targetTokens - stateBlockTokens - SummaryFloorTokens), _ => true);
+        var keep = groups.Select(group => IsUserMessageGroup(group) || IsAnsweredQuestion(group)).ToArray();
+        var keepBudget = Math.Max(0, targetTokens - stateBlockTokens - SummaryFloorTokens);
+        DemoteOldestUntilWithin(groups, keep, keepBudget, IsAnsweredQuestion);
+        DemoteOldestUntilWithin(groups, keep, keepBudget, _ => true);
         var restTargetTokens = Math.Max(0, targetTokens - stateBlockTokens - KeptTokens(groups, keep));
 
         // Try LLM-based anchored summarization of the rest
@@ -435,15 +437,22 @@ public partial class AnchoredHistoryCompactor : HistoryCompactorBase
 
             """;
 
-        var prompt = $"""
-            Summarize the following conversation concisely, as one summary that replaces any earlier summary in it.
-            The user's messages are kept separately, word for word; do not restate their instructions.
+        var instructions = string.IsNullOrWhiteSpace(SummaryInstructions)
+            ? $"""
             Preserve ALL of these critical details:
             - Goals and objectives discussed
             - Key decisions made and their rationale
             - Failed approaches and why they failed (IMPORTANT: prevents repeating mistakes)
             - Specific file paths, error codes, and technical details
             - Current progress and next steps
+            {AnswersInstruction}
+            """
+            : SummaryInstructions;
+
+        var prompt = $"""
+            Summarize the following conversation concisely, as one summary that replaces any earlier summary in it.
+            The user's messages are kept separately, word for word; do not restate their instructions.
+            {instructions}
 
             Keep the summary under {summaryTargetTokens} tokens.
             Focus on actionable information needed to continue the work.

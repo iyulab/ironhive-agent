@@ -1181,6 +1181,16 @@ still knows what it read; only results longer than `ObservationMaskingMinResultL
 request — `History` keeps them in full.
 `ToolRoundContextChatClient` also applies tool-result compaction (`EnableToolResultCompaction`) per round.
 
+The result of `load_skill` is instructions, not an observation, so neither step touches it: the newest of them stay whole as long
+as together they fit a quarter of the window (`UnreducedToolResultTokens`). Add your own tools that return instructions to
+`CompactionConfig.UnreducedToolResults`.
+
+### Answers keep their question
+
+When older conversation is compacted, a short reply («No.») and the assistant question before it are one unit: kept together, or
+summarized together with one line per question and its answer. For a conversation whose important content is of another kind, say
+what the summary has to preserve with `CompactionConfig.SummaryInstructions`; it replaces the built-in instructions.
+
 When the window is known (`MaxContextTokens`, the model catalog, or learned from an overflow), the client also keeps a turn
 from filling it, with or without a budget of your own: once a request - messages, instructions and tool definitions - passes
 70% of the window, older results are masked until the newest fill 35% of it, and if that is not enough the older conversation

@@ -62,9 +62,9 @@ public class TokenBasedHistoryCompactor : HistoryCompactorBase
     /// <summary>
     /// Keeps the important groups of the prunable region whole and replaces the rest with a summary (or, without a
     /// summarizer, a marker that says how many messages were left out and what was said and called in them). Important: user messages — small, and the one
-    /// thing that cannot be fetched again — and the tool groups of <see cref="CompactionConfig.ProtectedToolOutputs"/>.
-    /// When the important groups alone exceed the target, the oldest protected tool groups, then the oldest user
-    /// messages, join the summary, so a compaction reaches its target instead of firing again on the next turn.
+    /// thing that cannot be fetched again; a short reply with the question it answers — and the tool groups of <see cref="CompactionConfig.ProtectedToolOutputs"/>.
+    /// When the important groups alone exceed the target, the oldest protected tool groups, then the oldest answered
+    /// questions, then the oldest user messages, join the summary, so a compaction reaches its target instead of firing again on the next turn.
     /// </summary>
     private async Task<List<ChatMessage>> CompactPrunableAsync(
         List<ChatMessage> prunable,
@@ -97,6 +97,7 @@ public class TokenBasedHistoryCompactor : HistoryCompactorBase
         // Leave room for the summary of what is not kept.
         var keepBudget = Math.Max(0, targetTokens - Math.Clamp(targetTokens / 4, SummaryFloorTokens, SummaryRoomTokens));
         DemoteOldestUntilWithin(groups, important, keepBudget, IsToolGroup);
+        DemoteOldestUntilWithin(groups, important, keepBudget, IsAnsweredQuestion);
         DemoteOldestUntilWithin(groups, important, keepBudget, group => !IsToolGroup(group));
 
         var regular = groups.Where((_, g) => !important[g]).SelectMany(x => x).ToList();
@@ -141,7 +142,7 @@ public class TokenBasedHistoryCompactor : HistoryCompactorBase
 
     private bool IsImportantGroup(List<ChatMessage> group)
     {
-        if (IsUserMessageGroup(group))
+        if (IsUserMessageGroup(group) || IsAnsweredQuestion(group))
         {
             return true;
         }
