@@ -455,7 +455,8 @@ var loop = new AgentLoop(chatClient, new AgentOptions { Tools = tools });
   ended before its first update) ends a long turn unless the call is tried again. Wrap the provider client in
   `new TransientRetryChatClient(providerClient)` (opt-in) before building the pipeline on it, or add `.UseTransientRetry()` as
   the builder's last step (after `.UseTextToolCallRecovery()`): inside function invocation each
-  model call is retried once (`MaxRetries`) after the delay `ErrorRecoveryService` gives, up to `MaxDelay` (30 s). A streamed
+  model call is retried once (`MaxRetries`) after the delay `ErrorRecoveryService` gives, up to `MaxDelay` (30 s). A provider that is
+  busy (429, 503, 529) is asked again as often as fits `BusyPatience` (30 s in all), after the wait it asks for or else 1, 2, 4, … seconds. A streamed
   call that already passed an update on, and a refusal (401/403/402, an invalid request), are not retried.
 - Without DI, build it yourself: `.UseToolInvocationPipeline(new ToolInvocationPipeline([gate, mine], [resultStep]))`.
   `ToolInvocationPipeline.CreateDefault()` is the default loop guards alone. `UseToolInvocationPipeline()` built without

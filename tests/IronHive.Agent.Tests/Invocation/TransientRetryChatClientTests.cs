@@ -99,6 +99,52 @@ public class TransientRetryChatClientTests
         model.Calls.Should().Be(3);
     }
 
+    private static IronHive.Abstractions.Exceptions.RateLimitException Busy(double? retryAfterSeconds = null) => new IronHive.Abstractions.Exceptions.RateLimitException("busy")
+    {
+        RetryAfter = retryAfterSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null,
+    };
+
+    [Fact]
+    public async Task ABusyProvider_IsAskedAgainUntilItAnswers()
+    {
+        var model = new Scripted([Busy(0.1), Busy(0.1), Busy(0.1), Busy(0.1)], reply: "done");
+        var client = new TransientRetryChatClient(model);
+
+        var text = await Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], cancellationToken: Ct));
+
+        text.Should().Be("done");
+        model.Calls.Should().Be(5);
+    }
+
+    [Fact]
+    public async Task ABusyProvider_IsGivenUpOnWhenThePatienceIsUsedUp()
+    {
+        // 1 s, then the half second that is left, then no more
+        var model = new Scripted([Busy(), Busy(), Busy(), Busy()], reply: "never");
+        var client = new TransientRetryChatClient(model) { BusyPatience = TimeSpan.FromSeconds(1.5) };
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        var act = () => client.GetResponseAsync([new ChatMessage(ChatRole.User, "hi")], cancellationToken: Ct);
+
+        await act.Should().ThrowAsync<IronHive.Abstractions.Exceptions.RateLimitException>();
+        model.Calls.Should().Be(3);
+        clock.Elapsed.Should().BeGreaterThan(TimeSpan.FromSeconds(1.4));
+    }
+
+    [Theory]
+    [InlineData(31, 1)]
+    [InlineData(0.1, 0)]
+    public async Task AWaitThatDoesNotFit_OrNoRetries_PassesTheFailureOnAtOnce(double retryAfter, int maxRetries)
+    {
+        var model = new Scripted([Busy(retryAfter)], reply: "never");
+        var client = new TransientRetryChatClient(model) { MaxRetries = maxRetries };
+
+        var act = () => client.GetResponseAsync([new ChatMessage(ChatRole.User, "hi")], cancellationToken: Ct);
+
+        await act.Should().ThrowAsync<IronHive.Abstractions.Exceptions.RateLimitException>();
+        model.Calls.Should().Be(1);
+    }
+
     // The builder extension puts the retry where the doc says — innermost, inside function invocation — when called last.
     [Fact]
     public async Task UseTransientRetry_CalledLast_RetriesEachModelCallInsideFunctionInvocation()

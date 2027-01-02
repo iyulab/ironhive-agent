@@ -7,11 +7,15 @@ breaking changes, and each one is marked **Breaking** with a migration note.
 ## [Unreleased]
 
 ### Added
+- **`TransientRetryChatClient.BusyPatience`** (`UseTransientRetry(busyPatience: …)`): how long one model call waits in all for a provider that says it is busy.
 - **`CompactionConfig.UnreducedToolResults`: tools whose results are instructions and are sent whole** (default `load_skill`), up to
   `UnreducedToolResultTokens` together (default a quarter of the window), newest first.
 - **`CompactionConfig.SummaryInstructions` says what a compaction's summary has to preserve**, in place of the built-in instructions.
 
 ### Fixed
+- **Breaking (observed): a busy provider (429, 503, 529) no longer ends a turn after one retry.** `TransientRetryChatClient` asks again for up to 30 seconds in
+  all, after the wait the provider asks for or else 1, 2, 4, … seconds; a provider that asks for more than is left ends the call at once. Migration: none;
+  `BusyPatience = TimeSpan.Zero` does not wait for a busy provider. `UseTransientRetry` has a new parameter before `recovery`; name that argument.
 - **Breaking (observed): the text of a loaded skill is no longer cut or masked.** Tool-result compaction kept its first and last lines and observation masking
   replaced it, so on a small window a model worked from a skill with its middle missing. A skill larger than the limit above is still shortened, and so is
   one in a newest round that alone does not fit the window. The token-based compactor keeps the skill's call and result too (`ProtectedToolOutputs`).

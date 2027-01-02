@@ -15,14 +15,18 @@ public static class TransientRetryChatClientBuilderExtensions
     /// <param name="builder">The chat client builder.</param>
     /// <param name="maxRetries">How many times a failed call is tried again; see <see cref="TransientRetryChatClient.MaxRetries"/>.</param>
     /// <param name="maxDelay">The longest wait before a retry; null keeps <see cref="TransientRetryChatClient.MaxDelay"/>'s default.</param>
+    /// <param name="busyPatience">How long one call waits for a busy provider; null keeps <see cref="TransientRetryChatClient.BusyPatience"/>'s default.</param>
     /// <param name="recovery">Classifies a failure; null uses an <see cref="ErrorRecoveryService"/> with default settings.</param>
     public static ChatClientBuilder UseTransientRetry(
-        this ChatClientBuilder builder, int maxRetries = 1, TimeSpan? maxDelay = null, IErrorRecoveryService? recovery = null)
+        this ChatClientBuilder builder, int maxRetries = 1, TimeSpan? maxDelay = null, TimeSpan? busyPatience = null, IErrorRecoveryService? recovery = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentOutOfRangeException.ThrowIfNegative(maxRetries);
-        return builder.Use(inner => maxDelay is { } delay
-            ? new TransientRetryChatClient(inner, recovery) { MaxRetries = maxRetries, MaxDelay = delay }
-            : new TransientRetryChatClient(inner, recovery) { MaxRetries = maxRetries });
+        return builder.Use(inner => new TransientRetryChatClient(inner, recovery)
+        {
+            MaxRetries = maxRetries,
+            MaxDelay = maxDelay ?? TransientRetryChatClient.DefaultLongestWait,
+            BusyPatience = busyPatience ?? TransientRetryChatClient.DefaultLongestWait,
+        });
     }
 }
